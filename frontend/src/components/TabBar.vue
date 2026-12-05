@@ -8,6 +8,11 @@
       size="22px"
     >
       <nut-tabbar-item class="tabbar-item" to="/subs" icon="link" :tab-title="t('tabBar.sub')" />
+      <nut-tabbar-item class="tabbar-item" to="/files" :tab-title="t('tabBar.files')">
+        <template #icon>
+          <font-awesome-icon class="tabbar-fa-icon" icon="fa-solid fa-folder-open" />
+        </template>
+      </nut-tabbar-item>
       <nut-tabbar-item class="tabbar-item" to="/tools" :tab-title="t('tabBar.tools')">
         <template #icon>
           <font-awesome-icon class="tabbar-fa-icon" icon="fa-solid fa-toolbox" />
@@ -26,7 +31,7 @@
 
   const route = useRoute();
   const { t } = useI18n();
-  const routeList = ['/subs', '/tools', '/my'];
+  const routeList = ['/subs', '/files', '/tools', '/my'];
   const activeTab = ref(routeList.indexOf(route.path));
   const { isWideScreenNarrowModeActive } = useWideScreenNarrowMode();
 

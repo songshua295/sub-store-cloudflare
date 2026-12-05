@@ -26,7 +26,7 @@ const MAX_RECYCLE_ENTRIES = 50;
 export async function createDownloadGrant(
   env: SubStoreEnv,
   input: {
-    resourceType: "source" | "collection";
+    resourceType: "source" | "collection" | "file";
     resourceId: string;
     target?: SubscriptionTarget;
     expiresAt?: number;
@@ -90,14 +90,16 @@ export async function updateDownloadGrant(
 }
 
 // Share links must not outlive their resource, or recreating the same id would revive them.
-export function deleteResourceGrantsStatement(env: SubStoreEnv, resourceType: "source" | "collection", resourceId: string) {
+export function deleteResourceGrantsStatement(env: SubStoreEnv, resourceType: "source" | "collection" | "file", resourceId: string) {
   return env.DB.prepare("DELETE FROM download_grants WHERE resource_type = ? AND resource_id = ?").bind(resourceType, resourceId);
 }
 
 export function restoreDownloadGrantStatement(env: SubStoreEnv, snapshot: Record<string, unknown>) {
   const id = stringValue(snapshot.id);
   const tokenHash = stringValue(snapshot.tokenHash);
-  const resourceType = snapshot.resourceType === "collection" ? "collection" : "source";
+  const resourceType = ["source", "collection", "file"].includes(snapshot.resourceType)
+    ? (snapshot.resourceType as "source" | "collection" | "file")
+    : "source";
   const resourceId = stringValue(snapshot.resourceId);
   if (!id || !tokenHash || !resourceId) throw new Error("Share snapshot is invalid");
   const target = normalizeTargetAlias(snapshot.target) || undefined;
@@ -122,7 +124,7 @@ export function restoreDownloadGrantStatement(env: SubStoreEnv, snapshot: Record
 export async function authorizeScopedDownload(
   env: SubStoreEnv,
   token: string | undefined,
-  resourceType: "source" | "collection",
+  resourceType: "source" | "collection" | "file",
   resourceId: string,
   target: SubscriptionTarget,
 ) {
@@ -188,7 +190,9 @@ export function recycleBinDeleteStatement(env: SubStoreEnv, id: string) {
 function grantFromRow(row: GrantRow): DownloadGrantRecord {
   return {
     id: row.id,
-    resourceType: row.resource_type === "collection" ? "collection" : "source",
+    resourceType: ["source", "collection", "file"].includes(row.resource_type)
+      ? (row.resource_type as DownloadGrantRecord["resourceType"])
+      : "source",
     resourceId: row.resource_id,
     target: normalizeTargetAlias(row.target),
     expiresAt: row.expires_at || undefined,
@@ -199,7 +203,7 @@ function grantFromRow(row: GrantRow): DownloadGrantRecord {
 }
 
 function recycleFromRow(row: RecycleRow): RecycleBinRecord {
-  const resourceType = ["source", "collection", "template", "share"].includes(row.resource_type)
+  const resourceType = ["source", "collection", "template", "share", "file"].includes(row.resource_type)
     ? row.resource_type as RecycleBinRecord["resourceType"]
     : "source";
   return {

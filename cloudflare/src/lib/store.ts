@@ -10,6 +10,8 @@ import type {
   AppSettings,
   AppConfig,
   CollectionRecord,
+  FileProcessRule,
+  FileRecord,
   FilterRule,
   SourceRecord,
   SubscriptionCollection,
@@ -51,6 +53,28 @@ type TemplateRow = {
   name: string;
   target: string;
   config_json: string;
+  created_at: number;
+  updated_at: number;
+};
+
+type FileRow = {
+  id: string;
+  name: string;
+  type: string;
+  source: string;
+  url: string;
+  content: string;
+  ua: string;
+  merge_sources: string;
+  ignore_failed_remote: number;
+  source_type: string;
+  source_name: string;
+  mode: string;
+  sub_info_url: string;
+  process_json: string;
+  display_name: string;
+  download: number;
+  meta_json?: string;
   created_at: number;
   updated_at: number;
 };
@@ -237,6 +261,141 @@ export async function getCollection(env: SubStoreEnv, id: string) {
   return row ? collectionFromRow(row) : undefined;
 }
 
+export async function listFiles(env: SubStoreEnv) {
+  const rows = await env.DB.prepare("SELECT * FROM files ORDER BY created_at ASC").all<FileRow>();
+  return rows.results.map(fileFromRow);
+}
+
+export async function sortFiles(env: SubStoreEnv, ids: string[]) {
+  const now = Date.now();
+  const statements = ids.map((id, index) =>
+    env.DB.prepare("UPDATE files SET created_at = ?, updated_at = ? WHERE id = ?").bind(now + index, now, id),
+  );
+  if (statements.length > 0) await env.DB.batch(statements);
+  return listFiles(env);
+}
+
+export async function upsertFile(env: SubStoreEnv, input: Partial<FileRecord>) {
+  const { file, statement } = await prepareFileUpsert(env, input);
+  await statement.run();
+  return file;
+}
+
+/** Builds the upsert without running it so callers can run it inside a larger D1 batch. */
+export async function prepareFileUpsert(env: SubStoreEnv, input: Partial<FileRecord>, options: { createdAt?: number } = {}) {
+  const now = Date.now();
+  const id = toId(input.id || input.name || "file");
+  const existing = await getFile(env, id);
+  const file: FileRecord = {
+    id,
+    name: stringValue(input.name, existing?.name || id),
+    type: input.type === "mihomoConfig" ? "mihomoConfig" : "text",
+    source: input.source === "remote" ? "remote" : "local",
+    url: stringValue(input.url, existing?.url || ""),
+    content: stringValue(input.content, existing?.content || ""),
+    ua: stringValue(input.ua, existing?.ua || ""),
+    mergeSources: input.mergeSources === "localFirst" || input.mergeSources === "remoteFirst" ? input.mergeSources : "",
+    ignoreFailedRemote: input.ignoreFailedRemote ?? existing?.ignoreFailedRemote ?? false,
+    sourceType: stringValue(input.sourceType, existing?.sourceType || ""),
+    sourceName: stringValue(input.sourceName, existing?.sourceName || ""),
+    mode: stringValue(input.mode, existing?.mode || ""),
+    subInfoUrl: stringValue(input.subInfoUrl, existing?.subInfoUrl || ""),
+    process: normalizeProcess(input.process || existing?.process || []),
+    displayName: stringValue(input.displayName, existing?.displayName || ""),
+    download: input.download ?? existing?.download ?? false,
+    meta: normalizeMeta(input.meta, existing?.meta),
+    createdAt: existing?.createdAt || options.createdAt || now,
+    updatedAt: now,
+  };
+  return { file, statement: fileUpsertStatement(env, file) };
+}
+
+function fileUpsertStatement(env: SubStoreEnv, file: FileRecord) {
+  const processJson = JSON.stringify(file.process);
+  const metaJson = JSON.stringify(file.meta);
+  assertD1TextSize(file.content, "File content");
+  assertD1TextSize(file.url, "File url");
+  assertD1TextSize(processJson, "File process");
+  assertD1TextSize(metaJson, "File meta");
+  return env.DB.prepare(
+    `INSERT INTO files (id, name, type, source, url, content, ua, merge_sources, ignore_failed_remote, source_type, source_name, mode, sub_info_url, process_json, display_name, download, meta_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       type = excluded.type,
+       source = excluded.source,
+       url = excluded.url,
+       content = excluded.content,
+       ua = excluded.ua,
+       merge_sources = excluded.merge_sources,
+       ignore_failed_remote = excluded.ignore_failed_remote,
+       source_type = excluded.source_type,
+       source_name = excluded.source_name,
+       mode = excluded.mode,
+       sub_info_url = excluded.sub_info_url,
+       process_json = excluded.process_json,
+       display_name = excluded.display_name,
+       download = excluded.download,
+       meta_json = excluded.meta_json,
+       updated_at = excluded.updated_at`,
+  ).bind(
+    file.id,
+    file.name,
+    file.type,
+    file.source,
+    file.url,
+    file.content,
+    file.ua,
+    file.mergeSources,
+    boolInt(file.ignoreFailedRemote),
+    file.sourceType,
+    file.sourceName,
+    file.mode,
+    file.subInfoUrl,
+    processJson,
+    file.displayName,
+    boolInt(file.download),
+    metaJson,
+    file.createdAt,
+    file.updatedAt,
+  );
+}
+
+export async function getFile(env: SubStoreEnv, id: string) {
+  const row = await env.DB.prepare("SELECT * FROM files WHERE id = ?").bind(id).first<FileRow>();
+  return row ? fileFromRow(row) : undefined;
+}
+
+function fileFromRow(row: FileRow): FileRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    type: row.type === "mihomoConfig" ? "mihomoConfig" : "text",
+    source: row.source === "remote" ? "remote" : "local",
+    url: row.url,
+    content: row.content,
+    ua: row.ua,
+    mergeSources: row.merge_sources === "localFirst" || row.merge_sources === "remoteFirst" ? row.merge_sources : "",
+    ignoreFailedRemote: Boolean(row.ignore_failed_remote),
+    sourceType: row.source_type,
+    sourceName: row.source_name,
+    mode: row.mode,
+    subInfoUrl: row.sub_info_url,
+    process: normalizeProcess(parseJson(row.process_json, [])),
+    displayName: row.display_name,
+    download: Boolean(row.download),
+    meta: normalizeMeta(parseJson(row.meta_json || "{}", {})),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function normalizeProcess(value: unknown): FileProcessRule[] {
+  return Array.isArray(value)
+    ? (value.filter((item) => item && typeof item === "object" && !Array.isArray(item)) as FileProcessRule[])
+    : [];
+}
+
 export async function listTemplates(env: SubStoreEnv) {
   const rows = await env.DB.prepare("SELECT * FROM templates ORDER BY created_at ASC").all<TemplateRow>();
   const custom = rows.results
@@ -323,6 +482,7 @@ export async function exportStorage(env: SubStoreEnv) {
     sources: config.sources,
     collections: config.collections,
     templates: config.templates.filter((template) => !BUILTIN_TEMPLATE_IDS.has(template.id)),
+    files: await listFiles(env),
   };
 }
 
@@ -339,6 +499,7 @@ export async function importStorage(env: SubStoreEnv, input: unknown) {
     ...sourceImportStatements(env, payload.sources, now),
     ...templateImportStatements(env, payload.templates, now),
     ...collectionImportStatements(env, payload.collections, now),
+    ...fileImportStatements(env, payload.files, now),
   ];
   await env.DB.batch(statements);
   return {
@@ -346,6 +507,7 @@ export async function importStorage(env: SubStoreEnv, input: unknown) {
     sources: payload.sources.length,
     collections: payload.collections.length,
     templates: payload.templates.length,
+    files: payload.files.length,
   };
 }
 
@@ -521,10 +683,12 @@ function normalizeStoragePayload(input: unknown) {
     ? payload.collections.map(normalizeCollectionInput).filter(Boolean) as Partial<CollectionRecord>[]
     : [];
   const templates = Array.isArray(payload.templates) ? payload.templates.map(normalizeTemplateInput).filter(Boolean) as Partial<TemplateRecord>[] : [];
+  const files = Array.isArray(payload.files) ? payload.files.map(normalizeFileInput).filter(Boolean) as Partial<FileRecord>[] : [];
   validateImportIds(sources, "Source");
   validateImportIds(collections, "Collection");
   validateImportIds(templates, "Template");
-  return { settings: normalizeMeta(payload.settings), sources, collections, templates };
+  validateImportIds(files, "File");
+  return { settings: normalizeMeta(payload.settings), sources, collections, templates, files };
 }
 
 // Imported ids are normalized the same way as before (so older backups keep importing),
@@ -537,6 +701,59 @@ function validateImportIds(records: { id?: string }[], label: string) {
     seen.add(normalized);
     record.id = normalized;
   }
+}
+
+function fileImportStatements(env: SubStoreEnv, files: Partial<FileRecord>[], now: number) {
+  return files.map((input, index) => {
+    const id = toId(input.id || input.name || "file");
+    return fileUpsertStatement(env, {
+      id,
+      name: stringValue(input.name, id),
+      type: input.type === "mihomoConfig" ? "mihomoConfig" : "text",
+      source: input.source === "remote" ? "remote" : "local",
+      url: stringValue(input.url, ""),
+      content: stringValue(input.content, ""),
+      ua: stringValue(input.ua, ""),
+      mergeSources: input.mergeSources === "localFirst" || input.mergeSources === "remoteFirst" ? input.mergeSources : "",
+      ignoreFailedRemote: input.ignoreFailedRemote === true,
+      sourceType: stringValue(input.sourceType, ""),
+      sourceName: stringValue(input.sourceName, ""),
+      mode: stringValue(input.mode, ""),
+      subInfoUrl: stringValue(input.subInfoUrl, ""),
+      process: normalizeProcess(input.process),
+      displayName: stringValue(input.displayName, ""),
+      download: input.download === true,
+      meta: normalizeMeta(input.meta),
+      createdAt: now + index,
+      updatedAt: now,
+    });
+  });
+}
+
+function normalizeFileInput(input: unknown): Partial<FileRecord> | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const file = input as Record<string, unknown>;
+  const id = stringValue(file.id || file.name, "");
+  if (!id) return undefined;
+  return {
+    id,
+    name: stringValue(file.name, id),
+    type: file.type === "mihomoConfig" ? "mihomoConfig" : "text",
+    source: file.source === "remote" ? "remote" : "local",
+    url: stringValue(file.url, ""),
+    content: stringValue(file.content, ""),
+    ua: stringValue(file.ua, ""),
+    mergeSources: file.mergeSources === "localFirst" || file.mergeSources === "remoteFirst" ? file.mergeSources : "",
+    ignoreFailedRemote: file.ignoreFailedRemote === true,
+    sourceType: stringValue(file.sourceType, ""),
+    sourceName: stringValue(file.sourceName, ""),
+    mode: stringValue(file.mode, ""),
+    subInfoUrl: stringValue(file.subInfoUrl, ""),
+    process: normalizeProcess(file.process),
+    displayName: stringValue(file.displayName, ""),
+    download: file.download === true,
+    meta: normalizeMeta(file.meta),
+  };
 }
 
 function normalizeSourceInput(input: unknown): Partial<SourceRecord> | undefined {

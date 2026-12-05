@@ -8,6 +8,7 @@ import { MAX_API_BODY_BYTES, MAX_FLOW_RESPONSE_BYTES, PayloadTooLargeError } fro
 import { readResponseText } from "../lib/read";
 import { convertRules, type RuleTarget } from "../lib/rules";
 import { listScriptMetadata, validateScriptActions } from "../lib/scripts";
+import { buildFileContent, fetchFileFlowInfo, validateFileProcess } from "../lib/files";
 import {
   archiveAndDeleteResource,
   createDownloadGrant,
@@ -25,30 +26,36 @@ import {
 import {
   exportStorage,
   getCollection,
+  getFile,
   getSettings,
   getSource,
   getSubscriptionSources,
   getTemplate,
   importStorage,
   listCollections,
+  listFiles,
   listSourceNames,
   listSources,
   listTemplates,
   normalizeMihomoTemplateConfig,
   prepareCollectionUpsert,
+  prepareFileUpsert,
   prepareSourceUpsert,
   prepareTemplateUpsert,
   sortCollections,
+  sortFiles,
   sortSources,
   StorageImportError,
   updateSettings,
   upsertCollection,
+  upsertFile,
   upsertSource,
   upsertTemplate,
 } from "../lib/store";
 import { convertSubscriptionContent, normalizeTargetAlias, previewSourceContent, previewSubscription } from "../lib/subscription";
 import type {
   CollectionRecord,
+  FileRecord,
   FilterRule,
   SourceRecord,
   SubscriptionCollection,
@@ -283,18 +290,113 @@ apiRoutes.delete("/templates/:name", async (c) => {
   }
 });
 
+apiRoutes.get("/files", async (c) => success(c, (await listFiles(c.env)).map((file) => toApiFile(file, true))));
+apiRoutes.post("/files", async (c) => {
+  const input = await c.req.json<JsonMap>();
+  const payloadError = validateFilePayload(input);
+  if (payloadError) return failed(c, payloadError);
+  const idError = validateRecordId(input.id || input.name, "File");
+  if (idError) return failed(c, idError);
+  const file = fromApiFile(input);
+  if (await getFile(c.env, file.id || "")) return failed(c, "File id already exists", 409);
+  const validationError = await validateFile(c.env, file);
+  if (validationError) return failed(c, validationError);
+  return success(c, toApiFile(await upsertFile(c.env, file)));
+});
+apiRoutes.put("/files", async (c) => {
+  const input = await c.req.json().catch(() => []);
+  if (!Array.isArray(input)) return failed(c, "File sort payload must be an array");
+  return success(c, (await sortFiles(c.env, input.map((item) => stringValue(item.id || item.name || item)).filter(Boolean))).map((file) => toApiFile(file, true)));
+});
+apiRoutes.post("/sort/files", async (c) => success(c, (await sortFiles(c.env, await stringListBody(c))).map((file) => toApiFile(file, true))));
+
+apiRoutes.get("/files/:name", async (c) => {
+  const file = await getFile(c.env, c.req.param("name"));
+  if (!file) return failed(c, "File not found", 404);
+  return success(c, toApiFile(file));
+});
+apiRoutes.patch("/files/:name", async (c) => {
+  const existing = await getFile(c.env, c.req.param("name"));
+  if (!existing) return failed(c, "File not found", 404);
+  const input = await c.req.json<JsonMap>();
+  const payloadError = validateFilePayload(input, true);
+  if (payloadError) return failed(c, payloadError);
+  const file = { ...existing, ...fromApiFile(input, true), id: existing.id } as Partial<FileRecord>;
+  const validationError = await validateFile(c.env, file);
+  if (validationError) return failed(c, validationError);
+  return success(c, toApiFile(await upsertFile(c.env, file)));
+});
+apiRoutes.delete("/files/:name", async (c) => {
+  const existing = await getFile(c.env, c.req.param("name"));
+  if (!existing) return failed(c, "File not found", 404);
+  await archiveAndDeleteResource(
+    c.env,
+    "file",
+    existing.id,
+    existing as unknown as JsonMap,
+    [
+      c.env.DB.prepare("DELETE FROM files WHERE id = ?").bind(existing.id),
+      deleteResourceGrantsStatement(c.env, "file", existing.id),
+    ],
+  );
+  return success(c, { deleted: true });
+});
+
+apiRoutes.post("/preview/file", async (c) => {
+  const input = await c.req.json<JsonMap>();
+  try {
+    const file = fromApiFile(input);
+    const validationError = await validateFile(c.env, file);
+    if (validationError) return failed(c, validationError, 400);
+    const result = await buildFileContent(c.env, file as FileRecord, {
+      requestUrl: new URL("https://sub-store.local/preview"),
+      settings: await getSettings(c.env),
+    });
+    return success(c, { content: result.body, contentType: result.contentType });
+  } catch (error) {
+    return failed(c, error instanceof Error ? error.message : String(error), 400);
+  }
+});
+
+apiRoutes.get("/link/file/:name", async (c) => {
+  const file = await getFile(c.env, c.req.param("name"));
+  if (!file) return failed(c, "File not found", 404);
+  const path = ["/download", "file", encodeURIComponent(file.id)].join("/");
+  const url = new URL(path, getPublicBaseUrl(c));
+  if (c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN) url.searchParams.set("token", c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN);
+  return success(c, { url: url.toString(), tokenIncluded: Boolean(c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN) });
+});
+
+apiRoutes.get("/file/flow/:name", async (c) => {
+  const file = await getFile(c.env, c.req.param("name"));
+  if (!file) return flowFailed(c, "File not found", 404);
+  const subInfoUrl = stringValue(file.subInfoUrl);
+  if (!subInfoUrl) return flowFailed(c, "No flow info");
+  try {
+    const info = await fetchFileFlowInfo(subInfoUrl, stringValue(file.ua) || "clash.meta/v1.19.24");
+    const flow = parseFlowHeaders(info?.subscriptionUserinfo || "");
+    if (!flow) return flowFailed(c, "No flow info");
+    return success(c, flow);
+  } catch (error) {
+    return flowFailed(c, error instanceof Error ? error.message : String(error), 500);
+  }
+});
+
 apiRoutes.get("/shares", async (c) => success(c, await listDownloadGrants(c.env)));
 apiRoutes.post("/shares", async (c) => {
   const input: JsonMap = await c.req.json<JsonMap>().catch(() => ({}));
-  const resourceType = input.resourceType === "collection" ? "collection" : input.resourceType === "source" ? "source" : undefined;
+  const resourceType = ["source", "collection", "file"].includes(String(input.resourceType)) ? String(input.resourceType) : undefined;
   const resourceId = stringValue(input.resourceId);
   if (!resourceType || !resourceId) return failed(c, "Share resourceType and resourceId are required", 400);
   const resourceExists = resourceType === "source"
     ? Boolean(await getSource(c.env, resourceId))
-    : Boolean(await getCollection(c.env, resourceId));
+    : resourceType === "file"
+      ? Boolean(await getFile(c.env, resourceId))
+      : Boolean(await getCollection(c.env, resourceId));
   if (!resourceExists) return failed(c, "Share resource does not exist", 404);
   const target = input.target ? normalizeTargetAlias(input.target) : undefined;
   if (input.target && !target) return failed(c, "Unsupported target", 400);
+  if (resourceType === "file" && target) return failed(c, "File shares do not support a target restriction", 400);
   const expiresIn = numberValue(input.expiresIn, 0, 0, 365 * 24 * 60 * 60);
   const expiresAt = input.expiresAt
     ? numberValue(input.expiresAt, 0, Date.now() + 60_000, Date.now() + MAX_SHARE_LIFETIME_MS)
@@ -359,6 +461,9 @@ apiRoutes.post("/recycle-bin/:id/restore", async (c) => {
     } else if (entry.resourceType === "template") {
       if (await getTemplate(c.env, entry.resourceId)) return failed(c, "Template id already exists", 409);
       restore = (await prepareTemplateUpsert(c.env, entry.snapshot as Partial<TemplateRecord>, { createdAt })).statement;
+    } else if (entry.resourceType === "file") {
+      if (await getFile(c.env, entry.resourceId)) return failed(c, "File id already exists", 409);
+      restore = (await prepareFileUpsert(c.env, entry.snapshot as Partial<FileRecord>, { createdAt })).statement;
     } else {
       if (await getDownloadGrant(c.env, entry.resourceId)) return failed(c, "Share id already exists", 409);
       restore = restoreDownloadGrantStatement(c.env, entry.snapshot);
@@ -466,6 +571,7 @@ function envPayload(env: SubStoreEnv) {
       recycleBin: true,
       nodeInfo: true,
       surgeMac: true,
+      files: true,
     },
     meta: {
       cloudflare: {
@@ -585,6 +691,97 @@ function fromApiCollection(input: JsonMap, partial = false): Partial<CollectionR
 
 function mergeCollection(existing: CollectionRecord, next: Partial<CollectionRecord>) {
   return { ...existing, ...next, id: existing.id, meta: { ...existing.meta, ...next.meta } };
+}
+
+function toApiFile(file: FileRecord, stripContent = false) {
+  return {
+    id: file.id,
+    name: file.name,
+    type: file.type,
+    source: file.source,
+    url: file.url,
+    content: stripContent ? "" : file.content,
+    ua: file.ua,
+    mergeSources: file.mergeSources,
+    ignoreFailedRemote: file.ignoreFailedRemote,
+    sourceType: file.sourceType,
+    sourceName: file.sourceName,
+    mode: file.mode,
+    subInfoUrl: file.subInfoUrl,
+    process: file.process,
+    displayName: file.displayName,
+    download: file.download,
+    meta: file.meta,
+    createdAt: file.createdAt,
+    updatedAt: file.updatedAt,
+  };
+}
+
+function fromApiFile(input: JsonMap, partial = false): Partial<FileRecord> {
+  const id = stringValue(input.id || input.name);
+  const name = partial ? stringValue(input.name) : stringValue(input.name || input.id);
+  const output: Partial<FileRecord> = {};
+  if (!partial || id) output.id = id;
+  if (!partial || name) output.name = name;
+  if (!partial || "type" in input) output.type = input.type === "mihomoConfig" ? "mihomoConfig" : "text";
+  if (!partial || "source" in input) output.source = input.source === "remote" ? "remote" : "local";
+  if (!partial || "url" in input) output.url = stringValue(input.url);
+  if (!partial || "content" in input) output.content = stringValue(input.content);
+  if (!partial || "ua" in input) output.ua = stringValue(input.ua);
+  if (!partial || "mergeSources" in input) output.mergeSources = input.mergeSources === "localFirst" || input.mergeSources === "remoteFirst" ? input.mergeSources : "";
+  if (!partial || "ignoreFailedRemote" in input) output.ignoreFailedRemote = input.ignoreFailedRemote === true;
+  if (!partial || "sourceType" in input) output.sourceType = stringValue(input.sourceType);
+  if (!partial || "sourceName" in input) output.sourceName = stringValue(input.sourceName);
+  if (!partial || "mode" in input) output.mode = stringValue(input.mode);
+  if (!partial || "subInfoUrl" in input) output.subInfoUrl = stringValue(input.subInfoUrl);
+  if (!partial || "process" in input) output.process = fileProcessList(input.process);
+  if (!partial || "displayName" in input) output.displayName = stringValue(input.displayName);
+  if (!partial || "download" in input) output.download = input.download === true;
+  if (!partial || "meta" in input) output.meta = objectValue(input.meta);
+  return output;
+}
+
+function fileProcessList(input: unknown): FileRecord["process"] {
+  return Array.isArray(input)
+    ? (input.filter((item) => item && typeof item === "object" && !Array.isArray(item)) as FileRecord["process"])
+    : [];
+}
+
+async function validateFile(env: SubStoreEnv, input: Partial<FileRecord>) {
+  const idError = validateRecordId(input.id, "File");
+  if (idError) return idError;
+  const type = input.type === "mihomoConfig" ? "mihomoConfig" : "text";
+  const processError = validateFileProcess(input.process || []);
+  if (processError) return processError;
+  if (type === "text") {
+    const hasContent = Boolean(stringValue(input.content));
+    const urls = stringValue(input.url).split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    if (!hasContent && urls.length === 0) return "File needs local content or a remote URL";
+    if (urls.some((url) => !/^https?:\/\//i.test(url))) return "File URLs must use http or https";
+    return undefined;
+  }
+  const sourceType = stringValue(input.sourceType) || (input.source === "remote" && stringValue(input.url) ? "remote" : stringValue(input.content) ? "local" : "none");
+  if (!["none", "remote", "local", "subscription", "collection"].includes(sourceType)) return "File sourceType is invalid";
+  if (sourceType === "remote") {
+    const urls = stringValue(input.url).split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    if (urls.length === 0) return "mihomoConfig file with remote source needs a URL";
+    if (urls.some((url) => !/^https?:\/\//i.test(url))) return "File URLs must use http or https";
+  }
+  if (sourceType === "local" && !stringValue(input.content)) return "mihomoConfig file with local source needs content";
+  if (sourceType === "subscription" || sourceType === "collection") {
+    const sourceName = stringValue(input.sourceName);
+    if (!sourceName) return `mihomoConfig file with ${sourceType} source needs sourceName`;
+    const exists = sourceType === "subscription" ? Boolean(await getSource(env, sourceName)) : Boolean(await getCollection(env, sourceName));
+    if (!exists) return `mihomoConfig file references missing ${sourceType}: ${sourceName}`;
+  }
+  return undefined;
+}
+
+function validateFilePayload(input: JsonMap, partial = false) {
+  if ((!partial || "type" in input) && input.type !== "text" && input.type !== "mihomoConfig") {
+    return "File type must be text or mihomoConfig";
+  }
+  return undefined;
 }
 
 function toApiTemplate(template: TemplateRecord) {

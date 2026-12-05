@@ -116,6 +116,17 @@ const router = createRouter({
           },
         },
         {
+          path: '/files',
+          component: () => import('@/views/Files.vue'),
+          meta: {
+            title: 'files',
+            needTabBar: true,
+            needNavBack: false,
+            supportsListViewMode: true,
+            supportsListSearch: true,
+          },
+        },
+        {
           path: '/preview',
           component: () => import('@/views/Preview.vue'),
           meta: {

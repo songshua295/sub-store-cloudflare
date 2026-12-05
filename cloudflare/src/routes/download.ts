@@ -2,13 +2,66 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { failed, isTokenValid } from "../lib/http";
 import { authorizeScopedDownload } from "../lib/compatibility-resources";
+import { buildFileContent, fetchFileFlowInfo } from "../lib/files";
 import { buildSubscriptionResult, getTargetContentType, normalizeTarget, normalizeTargetAlias } from "../lib/subscription";
-import { getRoutingTemplate, getSettings, getSource, getSubscriptionCollection, getSubscriptionSources, sourceToSubscription } from "../lib/store";
+import { getFile, getRoutingTemplate, getSettings, getSource, getSubscriptionCollection, getSubscriptionSources, sourceToSubscription } from "../lib/store";
 import type { SubscriptionCollection, SubscriptionSource, SubscriptionTarget } from "../types";
 
 export const downloadRoutes = new Hono<{ Bindings: SubStoreEnv }>();
 
 type DownloadContext = Context<{ Bindings: SubStoreEnv }>;
+
+downloadRoutes.get("/download/file/:name/:token?", async (c) => {
+  const token = getDownloadToken(c);
+  let tokenKind: DownloadTokenKind | undefined;
+  if (await isTokenValid(c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN, token)) tokenKind = "main";
+  else if (await authorizeScopedDownload(c.env, token, "file", c.req.param("name"), "mihomo")) tokenKind = "scoped";
+  if (!tokenKind) return failed(c, "Download token is invalid", 403);
+
+  const file = await getFile(c.env, c.req.param("name"));
+  if (!file) return failed(c, "File not found", 404);
+
+  // ?url=, ?content=, ?ua= and ?produceType= are caller-controlled, so only the main download token
+  // may use them. Scoped share tokens silently ignore these parameters.
+  const overrides = tokenKind === "main"
+    ? {
+        url: stringQuery(c, "url"),
+        content: stringQuery(c, "content"),
+        ua: stringQuery(c, "ua") || stringQuery(c, "userAgent") || stringQuery(c, "user-agent"),
+      }
+    : undefined;
+  const produceType = tokenKind === "main" ? stringQuery(c, "produceType") : undefined;
+  const forceRefresh = tokenKind === "main" && ["1", "true"].includes(c.req.query("refresh") || c.req.query("noCache") || "");
+  const settings = await getSettings(c.env);
+  try {
+    const result = await buildFileContent(c.env, file, {
+      requestUrl: new URL(c.req.url),
+      settings,
+      forceRefresh,
+      waitUntil: (promise) => c.executionCtx.waitUntil(promise),
+      produceType,
+      overrides,
+    });
+    const headers = new Headers({
+      "content-type": result.contentType,
+      "cache-control": "no-store",
+    });
+    const wantsAttachment = file.download || (tokenKind === "main" && ["1", "true"].includes(c.req.query("download") || ""));
+    if (wantsAttachment) {
+      const filename = encodeURIComponent(file.displayName || file.name);
+      headers.set("content-disposition", `attachment; filename*=UTF-8''${filename}`);
+    }
+    if (file.subInfoUrl) {
+      const flow = await fetchFileFlowInfo(file.subInfoUrl, file.ua);
+      setResponseHeader(headers, "subscription-userinfo", flow?.subscriptionUserinfo);
+      setResponseHeader(headers, "profile-web-page-url", flow?.profileWebPageUrl);
+      setResponseHeader(headers, "plan-name", flow?.planName);
+    }
+    return new Response(result.body, { headers });
+  } catch (error) {
+    return failed(c, error instanceof Error ? error.message : String(error), 500);
+  }
+});
 
 downloadRoutes.get("/download/collection/:name/:target?/:token?", async (c) => {
   const target = getDownloadTarget(c);

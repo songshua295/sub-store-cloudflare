@@ -126,7 +126,7 @@ export type SubscriptionResponseMetadata = {
 
 export type DownloadGrantRecord = {
   id: string;
-  resourceType: "source" | "collection";
+  resourceType: "source" | "collection" | "file";
   resourceId: string;
   target?: SubscriptionTarget;
   expiresAt?: number;
@@ -137,7 +137,7 @@ export type DownloadGrantRecord = {
 
 export type RecycleBinRecord = {
   id: string;
-  resourceType: "source" | "collection" | "template" | "share";
+  resourceType: "source" | "collection" | "template" | "share" | "file";
   resourceId: string;
   snapshot: Record<string, unknown>;
   deletedAt: number;
@@ -178,6 +178,41 @@ export type TemplateRecord = {
   updatedAt: number;
 };
 
+export type FileRecord = {
+  id: string;
+  name: string;
+  /** "text": raw text hosting; "mihomoConfig": builds a complete Mihomo config. */
+  type: "text" | "mihomoConfig";
+  /** "local": use stored content; "remote": fetch url. */
+  source: "local" | "remote";
+  url: string;
+  content: string;
+  ua: string;
+  /** "": use single source; "localFirst"/"remoteFirst": concat stored content with remote content. */
+  mergeSources: "" | "localFirst" | "remoteFirst";
+  ignoreFailedRemote: boolean;
+  /** mihomoConfig only: none | remote | local | subscription | collection. */
+  sourceType: string;
+  /** mihomoConfig only: subscription/collection id to embed as proxies. */
+  sourceName: string;
+  /** mihomoConfig only: "proxy" parses the raw content into nodes before emitting. */
+  mode: string;
+  /** Optional subscription URL whose flow headers are forwarded on download. */
+  subInfoUrl: string;
+  process: FileProcessRule[];
+  displayName: string;
+  download: boolean;
+  meta: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type FileProcessRule = {
+  type: string;
+  patch?: string;
+  [key: string]: unknown;
+};
+
 export type AppSettings = Record<string, unknown> & {
   /** Per-request subrequest budget (default 45, clamped to 10..1000). Raise on paid Workers plans. */
   subrequestLimit?: number;
@@ -187,5 +222,6 @@ export type AppConfig = {
   sources: SourceRecord[];
   collections: CollectionRecord[];
   templates: TemplateRecord[];
+  files?: FileRecord[];
   settings?: AppSettings;
 };

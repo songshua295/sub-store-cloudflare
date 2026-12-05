@@ -64,9 +64,18 @@ POST /api/rule/parse
 
 预览节点详情可以查询 IP、国家、地区、城市、组织和 ASN。默认 HTTPS 服务是 `https://ipwho.is/{ip}`，可以在设置中替换。使用时节点服务器地址会发送给配置的第三方服务；查询失败不影响预览或订阅下载。
 
+### D1 托管文件（上游 Files 子集）
+
+管理端「文件」页面可以托管两类资源，并通过 `/download/file/:id` 分发（主下载 token 或独立分享授权）：
+
+- **文本文件**：本地内容或远程 URL，支持本地/远程内容按顺序合并（`localFirst`/`remoteFirst`）、自定义 User-Agent、失败远程来源跳过、可选附件下载头。
+- **Mihomo 配置文件**（`mihomoConfig`）：来源可以是空配置、本地/远程 YAML、订阅或组合订阅的节点；远程 YAML 可选解析为节点后输出；处理链支持 YAML Patch 深合并（原生实现，不执行脚本）；下载时可透传指定订阅的流量头。
+
+明确不支持上游 Files 的：Artifact 仓库、Gist/GitLab 分发、定时生成、运行时脚本（`main(config)` 脚本、Response Transformer）。
+
 ## 明确不兼容
 
-- 通用文件托管和文件管理。
+- 通用文件托管中的 Artifact 仓库、Gist/GitLab 同步与定时生成；仅支持 D1 托管的文本文件和 mihomoConfig 文件（对应上游 Files 的核心子集）。
 - Artifact 仓库及定时生成。
 - Gist、GitLab 和第三方自动同步。
 - 运行时 JavaScript、远程脚本和脚本市场。

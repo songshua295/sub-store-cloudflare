@@ -6,6 +6,11 @@ This project follows semantic versioning where practical.
 
 ## [Unreleased]
 
+### Added
+
+- Added D1-hosted files (upstream Sub-Store Files subset): text files with local/remote merge, and mihomoConfig files built from subscriptions, collections, or raw YAML with native yaml-patch deep merge.
+- Added file management APIs (`/api/files`, `/api/preview/file`, `/api/link/file/:name`, `/api/file/flow/:name`), a `/download/file/:name` route protected by the main download token or scoped file grants, recycle bin and backup/restore support for files, and a new admin "Files" page.
+
 ## [1.1.0] - 2026-07-11
 
 ### Added

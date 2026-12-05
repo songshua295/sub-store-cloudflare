@@ -30,6 +30,7 @@
           <select v-model="shareForm.resourceType">
             <option value="source">{{ t('toolsPage.resourceTypes.source') }}</option>
             <option value="collection">{{ t('toolsPage.resourceTypes.collection') }}</option>
+            <option value="file">{{ t('toolsPage.resourceTypes.file') }}</option>
           </select>
         </label>
         <label class="field">
@@ -39,7 +40,7 @@
             <option v-for="option in resourceOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
           </select>
         </label>
-        <label class="field">
+        <label v-if="shareForm.resourceType !== 'file'" class="field">
           <span class="field-label">{{ t('toolsPage.shares.target') }}</span>
           <select v-model="shareForm.target">
             <option value="">{{ t('toolsPage.shares.autoTarget') }}</option>
@@ -131,8 +132,8 @@ import { useAppNotifyStore } from '@/store/appNotify';
 import { useSubsStore } from '@/store/subs';
 import { formatDateTime } from '@/utils/formatDateTime';
 
-type ShareResourceType = 'source' | 'collection';
-type RecycleResourceType = ShareResourceType | 'template' | 'share';
+type ShareResourceType = 'source' | 'collection' | 'file';
+type RecycleResourceType = ShareResourceType | 'template' | 'share' | 'file';
 
 type Share = {
   id: string;
@@ -172,12 +173,14 @@ const recycleEntries = ref<RecycleEntry[]>([]);
 const shareCreating = ref(false);
 const createdShareUrl = ref('');
 const shareForm = reactive({ resourceType: 'source' as ShareResourceType, resourceId: '', target: '', expiresHours: '0' });
+const files = ref<{ id: string; label: string }[]>([]);
 const conversionTargets = computed(() => conversionKind.value === 'proxy' ? proxyTargets : ruleTargets);
 
 // 订阅 store 里 name 是资源 ID，displayName 是展示名
 const resourcesByType = computed(() => ({
   source: subs.value.map((item) => ({ id: item.name, label: item.displayName || item.name })),
   collection: collections.value.map((item) => ({ id: item.name, label: item.displayName || item.name })),
+  file: files.value,
 }));
 const resourceOptions = computed(() => resourcesByType.value[shareForm.resourceType]);
 
@@ -195,10 +198,12 @@ const expiresInvalid = computed(() => {
 });
 
 const resourceTypeLabel = (type: string) => {
-  return ['source', 'collection', 'template', 'share'].includes(type) ? t(`toolsPage.resourceTypes.${type}`) : type;
+  return ['source', 'collection', 'template', 'share', 'file'].includes(type) ? t(`toolsPage.resourceTypes.${type}`) : type;
 };
 const resourceName = (type: string, id: string) => {
-  const list = type === 'collection' ? resourcesByType.value.collection : type === 'source' ? resourcesByType.value.source : [];
+  const list = ['collection', 'file'].includes(type)
+    ? resourcesByType.value[type as 'collection' | 'file']
+    : resourcesByType.value.source;
   return list.find((item) => item.id === id)?.label || id;
 };
 const targetName = (target?: string) => target ? getTargetLabel(target) : t('toolsPage.shares.autoTarget');
@@ -268,7 +273,7 @@ const createShare = async () => {
     const response = await api.createShare({
       resourceType: shareForm.resourceType,
       resourceId: shareForm.resourceId,
-      target: shareForm.target || undefined,
+      target: shareForm.resourceType === 'file' ? undefined : (shareForm.target || undefined),
       expiresIn: expiresHoursValue.value * 3600,
     });
     createdShareUrl.value = String((response?.data as any)?.data?.url || '');
@@ -313,7 +318,12 @@ const copyText = (value: string) => run(async () => {
   showNotify({ type: 'success', title: t('toolsPage.notify.copied') });
 });
 
-onMounted(() => run(() => Promise.all([loadShares(), loadRecycle()])));
+const loadFiles = async () => {
+  const response = await api.getFiles();
+  const data = (response?.data as any)?.data;
+  files.value = Array.isArray(data) ? data.map((file: any) => ({ id: file.id, label: file.displayName || file.name })) : [];
+};
+onMounted(() => run(() => Promise.all([loadShares(), loadRecycle(), loadFiles()])));
 </script>
 
 <style lang="scss" scoped>
