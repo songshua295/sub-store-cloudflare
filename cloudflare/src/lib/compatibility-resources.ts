@@ -97,7 +97,7 @@ export function deleteResourceGrantsStatement(env: SubStoreEnv, resourceType: "s
 export function restoreDownloadGrantStatement(env: SubStoreEnv, snapshot: Record<string, unknown>) {
   const id = stringValue(snapshot.id);
   const tokenHash = stringValue(snapshot.tokenHash);
-  const resourceType = ["source", "collection", "file"].includes(snapshot.resourceType)
+  const resourceType = ["source", "collection", "file"].includes(String(snapshot.resourceType))
     ? (snapshot.resourceType as "source" | "collection" | "file")
     : "source";
   const resourceId = stringValue(snapshot.resourceId);

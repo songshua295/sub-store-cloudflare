@@ -9,6 +9,7 @@ import { readResponseText } from "../lib/read";
 import { convertRules, type RuleTarget } from "../lib/rules";
 import { listScriptMetadata, validateScriptActions } from "../lib/scripts";
 import { buildFileContent, fetchFileFlowInfo, validateFileProcess } from "../lib/files";
+import { buildArtifactOutput, removeArtifactRemoteFile, syncAllArtifacts, syncArtifact } from "../lib/artifacts";
 import {
   archiveAndDeleteResource,
   createDownloadGrant,
@@ -25,15 +26,21 @@ import {
 } from "../lib/compatibility-resources";
 import {
   exportStorage,
+  deleteArtifact,
+  deletePlatform,
+  getArtifact,
   getCollection,
   getFile,
+  getPlatform,
   getSettings,
   getSource,
   getSubscriptionSources,
   getTemplate,
   importStorage,
+  listArtifacts,
   listCollections,
   listFiles,
+  listPlatforms,
   listSourceNames,
   listSources,
   listTemplates,
@@ -47,13 +54,16 @@ import {
   sortSources,
   StorageImportError,
   updateSettings,
+  upsertArtifact,
   upsertCollection,
   upsertFile,
+  upsertPlatform,
   upsertSource,
   upsertTemplate,
 } from "../lib/store";
 import { convertSubscriptionContent, normalizeTargetAlias, previewSourceContent, previewSubscription } from "../lib/subscription";
 import type {
+  ArtifactRecord,
   CollectionRecord,
   FileRecord,
   FilterRule,
@@ -61,6 +71,7 @@ import type {
   SubscriptionCollection,
   SubscriptionSource,
   SubscriptionTarget,
+  SyncPlatformRecord,
   TemplateRecord,
 } from "../types";
 
@@ -367,13 +378,163 @@ apiRoutes.get("/link/file/:name", async (c) => {
   return success(c, { url: url.toString(), tokenIncluded: Boolean(c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN) });
 });
 
+apiRoutes.get("/artifacts", async (c) => success(c, (await listArtifacts(c.env)).map(toApiArtifact)));
+apiRoutes.post("/artifacts", async (c) => {
+  const input = await c.req.json<JsonMap>();
+  const payloadError = validateArtifactPayload(input, false);
+  if (payloadError) return failed(c, payloadError);
+  const idError = validateArtifactId(input.id || input.name);
+  if (idError) return failed(c, idError);
+  const artifact = fromApiArtifact(input);
+  if (await getArtifact(c.env, artifact.id || "")) return failed(c, "Artifact id already exists", 409);
+  const sourceError = await validateArtifactSource(c.env, artifact);
+  if (sourceError) return failed(c, sourceError);
+  return success(c, toApiArtifact(await upsertArtifact(c.env, artifact)));
+});
+apiRoutes.get("/artifacts/:name", async (c) => {
+  const artifact = await getArtifact(c.env, c.req.param("name"));
+  if (!artifact) return failed(c, "Artifact not found", 404);
+  return success(c, toApiArtifact(artifact));
+});
+apiRoutes.patch("/artifacts/:name", async (c) => {
+  const existing = await getArtifact(c.env, c.req.param("name"));
+  if (!existing) return failed(c, "Artifact not found", 404);
+  const input = await c.req.json<JsonMap>();
+  const payloadError = validateArtifactPayload(input, true);
+  if (payloadError) return failed(c, payloadError);
+  const partial = fromApiArtifact(input, true);
+  const nextId = partial.id || existing.id;
+  if (nextId !== existing.id) {
+    const idError = validateArtifactId(nextId);
+    if (idError) return failed(c, idError);
+    if (await getArtifact(c.env, nextId)) return failed(c, "Artifact id already exists", 409);
+  }
+  const artifact = { ...existing, ...partial, id: nextId } as Partial<ArtifactRecord>;
+  const sourceError = await validateArtifactSource(c.env, artifact);
+  if (sourceError) return failed(c, sourceError);
+  let remote: Awaited<ReturnType<typeof removeArtifactRemoteFile>> | undefined;
+  if (nextId !== existing.id) {
+    // The id doubles as the remote filename, so clean up the file stored under the old name.
+    remote = await removeArtifactRemoteFile(c.env, existing, await getSettings(c.env));
+  }
+  const updated = await upsertArtifact(c.env, artifact);
+  if (nextId !== existing.id) {
+    await deleteArtifact(c.env, existing.id);
+  }
+  return success(c, { ...toApiArtifact(updated), renamedFrom: nextId !== existing.id ? existing.id : undefined, remote });
+});
+apiRoutes.delete("/artifacts/:name", async (c) => {
+  const existing = await getArtifact(c.env, c.req.param("name"));
+  if (!existing) return failed(c, "Artifact not found", 404);
+  const remote = await removeArtifactRemoteFile(c.env, existing, await getSettings(c.env));
+  await deleteArtifact(c.env, existing.id);
+  return success(c, { deleted: true, remote });
+});
+apiRoutes.get("/platforms", async (c) => success(c, (await listPlatforms(c.env)).map(toApiPlatform)));
+apiRoutes.post("/platforms", async (c) => {
+  const input = await c.req.json<JsonMap>();
+  const payloadError = validatePlatformPayload(input, false);
+  if (payloadError) return failed(c, payloadError);
+  const idError = validatePlatformId(input.id || input.name);
+  if (idError) return failed(c, idError);
+  const platform = fromApiPlatform(input);
+  if (await getPlatform(c.env, platform.id || "")) return failed(c, "Platform id already exists", 409);
+  return success(c, toApiPlatform(await upsertPlatform(c.env, platform)));
+});
+apiRoutes.get("/platforms/:name", async (c) => {
+  const platform = await getPlatform(c.env, c.req.param("name"));
+  if (!platform) return failed(c, "Platform not found", 404);
+  return success(c, toApiPlatform(platform));
+});
+apiRoutes.patch("/platforms/:name", async (c) => {
+  const existing = await getPlatform(c.env, c.req.param("name"));
+  if (!existing) return failed(c, "Platform not found", 404);
+  const input = await c.req.json<JsonMap>();
+  const payloadError = validatePlatformPayload(input, true);
+  if (payloadError) return failed(c, payloadError);
+  const partial = fromApiPlatform(input, true);
+  const nextId = partial.id || existing.id;
+  if (nextId !== existing.id) {
+    const idError = validatePlatformId(nextId);
+    if (idError) return failed(c, idError);
+    if (await getPlatform(c.env, nextId)) return failed(c, "Platform id already exists", 409);
+  }
+  const platform = { ...existing, ...partial, id: nextId } as Partial<SyncPlatformRecord>;
+  const updated = await upsertPlatform(c.env, platform);
+  if (nextId !== existing.id) {
+    // Re-point tasks to the new id before dropping the old row.
+    const referencing = (await listArtifacts(c.env)).filter((artifact) => artifact.platformId === existing.id);
+    for (const artifact of referencing) {
+      await upsertArtifact(c.env, { ...artifact, platformId: nextId });
+    }
+    await deletePlatform(c.env, existing.id);
+  }
+  return success(c, toApiPlatform(updated));
+});
+apiRoutes.delete("/platforms/:name", async (c) => {
+  const existing = await getPlatform(c.env, c.req.param("name"));
+  if (!existing) return failed(c, "Platform not found", 404);
+  const usedBy = (await listArtifacts(c.env)).filter((artifact) => artifact.platformId === existing.id);
+  if (usedBy.length > 0) {
+    return failed(c, `Platform is used by ${usedBy.length} sync task(s): ${usedBy.map((artifact) => artifact.id).join(", ")}`, 409);
+  }
+  await deletePlatform(c.env, existing.id);
+  return success(c, { deleted: true });
+});
+apiRoutes.get("/sync/artifacts", async (c) => {
+  const results = await syncAllArtifacts(c.env, () => listArtifacts(c.env), {
+    runtime: { waitUntil: (promise: Promise<unknown>) => c.executionCtx.waitUntil(promise) },
+  });
+  return success(c, results.map((result) => ({
+    id: result.artifact.id,
+    name: result.artifact.name,
+    status: result.remote,
+    url: result.artifact.url,
+    error: result.error,
+    syncedAt: result.artifact.syncedAt,
+  })));
+});
+apiRoutes.get("/sync/artifact/:name", async (c) => {
+  const artifact = await getArtifact(c.env, c.req.param("name"));
+  if (!artifact) return failed(c, "Artifact not found", 404);
+  const result = await syncArtifact(c.env, artifact, {
+    runtime: { waitUntil: (promise: Promise<unknown>) => c.executionCtx.waitUntil(promise) },
+  });
+  if (result.remote === "failed") {
+    return failed(c, `Sync failed: ${result.error || "unknown error"}`, 500);
+  }
+  return success(c, toApiArtifact(result.artifact));
+});
+apiRoutes.get("/link/artifact/:name", async (c) => {
+  const artifact = await getArtifact(c.env, c.req.param("name"));
+  if (!artifact) return failed(c, "Artifact not found", 404);
+  const path = ["/download", "artifact", encodeURIComponent(artifact.id)].join("/");
+  const url = new URL(path, getPublicBaseUrl(c));
+  if (c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN) url.searchParams.set("token", c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN);
+  return success(c, { url: url.toString(), tokenIncluded: Boolean(c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN), remoteUrl: artifact.url || undefined, gistUrl: artifact.channel === "gist" ? artifact.url || undefined : undefined });
+});
+apiRoutes.post("/preview/artifact", async (c) => {
+  const input = await c.req.json<JsonMap>();
+  const artifact = fromApiArtifact(input);
+  const payloadError = validateArtifactPayload(input, false);
+  if (payloadError) return failed(c, payloadError);
+  const sourceError = await validateArtifactSource(c.env, artifact);
+  if (sourceError) return failed(c, sourceError);
+  try {
+    const content = await buildArtifactOutput(c.env, artifact as ArtifactRecord, { settings: await getSettings(c.env) });
+    return success(c, { content });
+  } catch (error) {
+    return failed(c, error instanceof Error ? error.message : String(error), 400);
+  }
+});
+
 apiRoutes.get("/file/flow/:name", async (c) => {
   const file = await getFile(c.env, c.req.param("name"));
   if (!file) return flowFailed(c, "File not found", 404);
   const subInfoUrl = stringValue(file.subInfoUrl);
   if (!subInfoUrl) return flowFailed(c, "No flow info");
   try {
-    const info = await fetchFileFlowInfo(subInfoUrl, stringValue(file.ua) || "clash.meta/v1.19.24");
+    const info = await fetchFileFlowInfo(subInfoUrl, stringValue(file.subInfoUa) || stringValue(file.ua) || "clash.meta/v1.19.24");
     const flow = parseFlowHeaders(info?.subscriptionUserinfo || "");
     if (!flow) return flowFailed(c, "No flow info");
     return success(c, flow);
@@ -385,7 +546,7 @@ apiRoutes.get("/file/flow/:name", async (c) => {
 apiRoutes.get("/shares", async (c) => success(c, await listDownloadGrants(c.env)));
 apiRoutes.post("/shares", async (c) => {
   const input: JsonMap = await c.req.json<JsonMap>().catch(() => ({}));
-  const resourceType = ["source", "collection", "file"].includes(String(input.resourceType)) ? String(input.resourceType) : undefined;
+  const resourceType = (["source", "collection", "file"] as const).find((item) => item === String(input.resourceType));
   const resourceId = stringValue(input.resourceId);
   if (!resourceType || !resourceId) return failed(c, "Share resourceType and resourceId are required", 400);
   const resourceExists = resourceType === "source"
@@ -693,6 +854,112 @@ function mergeCollection(existing: CollectionRecord, next: Partial<CollectionRec
   return { ...existing, ...next, id: existing.id, meta: { ...existing.meta, ...next.meta } };
 }
 
+function toApiArtifact(artifact: ArtifactRecord) {
+  return {
+    id: artifact.id,
+    name: artifact.name,
+    sourceType: artifact.sourceType,
+    source: artifact.source,
+    target: artifact.target,
+    displayName: artifact.displayName,
+    upload: artifact.upload,
+    channel: artifact.channel,
+    platformId: artifact.platformId,
+    url: artifact.url,
+    syncedAt: artifact.syncedAt,
+    lastSyncError: typeof artifact.meta.lastSyncError === "string" ? artifact.meta.lastSyncError : undefined,
+    createdAt: artifact.createdAt,
+    updatedAt: artifact.updatedAt,
+  };
+}
+
+function fromApiArtifact(input: JsonMap, partial = false): Partial<ArtifactRecord> {
+  const id = stringValue(input.id || input.name);
+  const name = partial ? stringValue(input.name) : stringValue(input.name || input.id);
+  const output: Partial<ArtifactRecord> = {};
+  if (!partial || id) output.id = id;
+  if (!partial || name) output.name = name;
+  if (!partial || "sourceType" in input) {
+    output.sourceType = input.sourceType === "collection" || input.sourceType === "file" ? input.sourceType : "source";
+  }
+  if (!partial || "source" in input) output.source = stringValue(input.source);
+  if (!partial || "target" in input) output.target = normalizeDownloadTarget(input.target) || "mihomo";
+  if (!partial || "displayName" in input) output.displayName = stringValue(input.displayName);
+  if (!partial || "upload" in input) output.upload = input.upload !== false;
+  if (!partial || "channel" in input) output.channel = input.channel === "s3" ? "s3" : "gist";
+  if (!partial || "platformId" in input) output.platformId = stringValue(input.platformId);
+  return output;
+}
+
+function validateArtifactPayload(input: JsonMap, partial: boolean) {
+  if (!partial || "sourceType" in input) {
+    if (!["source", "collection", "file"].includes(stringValue(input.sourceType) || "source")) {
+      return "Artifact sourceType is invalid";
+    }
+  }
+  if (!partial || "source" in input) {
+    if (!stringValue(input.source)) return "Artifact source is required";
+  }
+  if (!partial || "target" in input) {
+    if (!normalizeDownloadTarget(input.target)) return "Unsupported target";
+  }
+  if (!partial || "channel" in input) {
+    if (!["gist", "s3"].includes(stringValue(input.channel) || "gist")) return "Artifact channel is invalid";
+  }
+  return undefined;
+}
+
+async function validateArtifactSource(env: SubStoreEnv, artifact: Partial<ArtifactRecord>) {
+  if (!artifact.source) return "Artifact source is required";
+  const exists = artifact.sourceType === "collection"
+    ? Boolean(await getCollection(env, artifact.source))
+    : artifact.sourceType === "file"
+      ? Boolean(await getFile(env, artifact.source))
+      : Boolean(await getSource(env, artifact.source));
+  if (!exists) return `Artifact source ${artifact.source} does not exist`;
+  if (artifact.platformId && !(await getPlatform(env, artifact.platformId))) {
+    return `Sync platform ${artifact.platformId} does not exist`;
+  }
+  return undefined;
+}
+
+function toApiPlatform(platform: SyncPlatformRecord) {
+  return {
+    id: platform.id,
+    name: platform.name,
+    type: platform.type,
+    gistToken: platform.gistToken,
+    githubApiUrl: platform.githubApiUrl,
+    s3Endpoint: platform.s3Endpoint,
+    s3Region: platform.s3Region,
+    s3Bucket: platform.s3Bucket,
+    s3AccessKeyId: platform.s3AccessKeyId,
+    s3SecretAccessKey: platform.s3SecretAccessKey,
+    createdAt: platform.createdAt,
+    updatedAt: platform.updatedAt,
+  };
+}
+
+function fromApiPlatform(input: JsonMap, partial = false): Partial<SyncPlatformRecord> {
+  const id = stringValue(input.id || input.name);
+  const output: Partial<SyncPlatformRecord> = {};
+  if (!partial || id) output.id = id;
+  // Name stays empty when unset; the UI (and label pickers) fall back to the id.
+  if (!partial || "name" in input) output.name = stringValue(input.name);
+  if (!partial || "type" in input) output.type = input.type === "s3" ? "s3" : "gist";
+  for (const field of ["gistToken", "githubApiUrl", "s3Endpoint", "s3Region", "s3Bucket", "s3AccessKeyId", "s3SecretAccessKey"] as const) {
+    if (!partial || field in input) output[field] = stringValue(input[field]);
+  }
+  return output;
+}
+
+function validatePlatformPayload(input: JsonMap, partial: boolean) {
+  if (!partial || "type" in input) {
+    if (!["gist", "s3"].includes(stringValue(input.type) || "gist")) return "Platform type is invalid";
+  }
+  return undefined;
+}
+
 function toApiFile(file: FileRecord, stripContent = false) {
   return {
     id: file.id,
@@ -708,6 +975,11 @@ function toApiFile(file: FileRecord, stripContent = false) {
     sourceName: file.sourceName,
     mode: file.mode,
     subInfoUrl: file.subInfoUrl,
+    subInfoUa: file.subInfoUa,
+    remark: file.remark,
+    tag: file.tag,
+    icon: file.icon,
+    isIconColor: file.isIconColor,
     process: file.process,
     displayName: file.displayName,
     download: file.download,
@@ -734,6 +1006,11 @@ function fromApiFile(input: JsonMap, partial = false): Partial<FileRecord> {
   if (!partial || "sourceName" in input) output.sourceName = stringValue(input.sourceName);
   if (!partial || "mode" in input) output.mode = stringValue(input.mode);
   if (!partial || "subInfoUrl" in input) output.subInfoUrl = stringValue(input.subInfoUrl);
+  if (!partial || "subInfoUa" in input) output.subInfoUa = stringValue(input.subInfoUa);
+  if (!partial || "remark" in input) output.remark = stringValue(input.remark);
+  if (!partial || "tag" in input) output.tag = stringArray(input.tag);
+  if (!partial || "icon" in input) output.icon = stringValue(input.icon);
+  if (!partial || "isIconColor" in input) output.isIconColor = input.isIconColor !== false;
   if (!partial || "process" in input) output.process = fileProcessList(input.process);
   if (!partial || "displayName" in input) output.displayName = stringValue(input.displayName);
   if (!partial || "download" in input) output.download = input.download === true;
@@ -847,7 +1124,13 @@ function buildDownloadLink(c: ApiContext, kind: "source" | "collection", id: str
 
 function getPublicBaseUrl(c: ApiContext) {
   const publicHost = (c.env.SUB_STORE_PUBLIC_DOWNLOAD_HOSTS || "").split(",").map((host) => host.trim()).find(Boolean);
-  return publicHost ? `https://${publicHost}` : new URL(c.req.url).origin;
+  if (publicHost) return `https://${publicHost}`;
+  // Behind a tunnel/reverse proxy the worker sees plain HTTP, so trust the forwarded proto
+  // to keep generated links on the scheme the visitor actually used.
+  const forwardedProto = (c.req.header("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  const origin = new URL(c.req.url).origin;
+  if (forwardedProto === "https" && origin.startsWith("http://")) return origin.replace(/^http:/, "https:");
+  return origin;
 }
 
 function validateSource(input: Partial<SourceRecord>) {
@@ -898,6 +1181,28 @@ function validateRecordId(input: unknown, label: string) {
   if (!id) return `${label} id is required`;
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) {
     return `${label} id must use 1-64 lowercase letters, numbers, underscores, or hyphens`;
+  }
+  return undefined;
+}
+
+/** Artifact ids double as remote filenames (Gist / S3), so unicode (e.g. Chinese) is allowed. */
+function validateArtifactId(input: unknown) {
+  const id = stringValue(input).trim();
+  if (!id) return "Artifact id is required";
+  if (id === "." || id === "..") return "Artifact id is invalid";
+  if (!/^[\p{L}\p{N}_.-]{1,100}$/u.test(id)) {
+    return "Artifact id must use 1-100 letters (Chinese supported), numbers, underscores, hyphens, or dots";
+  }
+  return undefined;
+}
+
+/** Platform ids are user-facing labels (Chinese supported), same rules as artifact ids. */
+function validatePlatformId(input: unknown) {
+  const id = stringValue(input).trim();
+  if (!id) return "Platform id is required";
+  if (id === "." || id === "..") return "Platform id is invalid";
+  if (!/^[\p{L}\p{N}_.-]{1,100}$/u.test(id)) {
+    return "Platform id must use 1-100 letters (Chinese supported), numbers, underscores, hyphens, or dots";
   }
   return undefined;
 }

@@ -10,7 +10,12 @@
       <nut-tabbar-item class="tabbar-item" to="/subs" icon="link" :tab-title="t('tabBar.sub')" />
       <nut-tabbar-item class="tabbar-item" to="/files" :tab-title="t('tabBar.files')">
         <template #icon>
-          <font-awesome-icon class="tabbar-fa-icon" icon="fa-solid fa-folder-open" />
+          <svg-icon name="file" class="tabbar-svg-icon" />
+        </template>
+      </nut-tabbar-item>
+      <nut-tabbar-item class="tabbar-item" to="/sync" :tab-title="t('tabBar.sync')">
+        <template #icon>
+          <font-awesome-icon class="tabbar-fa-icon" icon="fa-solid fa-cloud-arrow-up" />
         </template>
       </nut-tabbar-item>
       <nut-tabbar-item class="tabbar-item" to="/tools" :tab-title="t('tabBar.tools')">
@@ -31,7 +36,7 @@
 
   const route = useRoute();
   const { t } = useI18n();
-  const routeList = ['/subs', '/files', '/tools', '/my'];
+  const routeList = ['/subs', '/files', '/sync', '/tools', '/my'];
   const activeTab = ref(routeList.indexOf(route.path));
   const { isWideScreenNarrowModeActive } = useWideScreenNarrowMode();
 
@@ -86,6 +91,11 @@
         font-weight: 600;
       }
       .tabbar-fa-icon {
+        display: block;
+        width: 22px;
+        height: 22px;
+      }
+      .tabbar-svg-icon {
         display: block;
         width: 22px;
         height: 22px;

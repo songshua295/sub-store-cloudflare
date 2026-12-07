@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { failed, isTokenValid } from "../lib/http";
 import { authorizeScopedDownload } from "../lib/compatibility-resources";
+import { buildArtifactOutput } from "../lib/artifacts";
 import { buildFileContent, fetchFileFlowInfo } from "../lib/files";
 import { buildSubscriptionResult, getTargetContentType, normalizeTarget, normalizeTargetAlias } from "../lib/subscription";
-import { getFile, getRoutingTemplate, getSettings, getSource, getSubscriptionCollection, getSubscriptionSources, sourceToSubscription } from "../lib/store";
+import { getArtifact, getFile, getRoutingTemplate, getSettings, getSource, getSubscriptionCollection, getSubscriptionSources, sourceToSubscription } from "../lib/store";
 import type { SubscriptionCollection, SubscriptionSource, SubscriptionTarget } from "../types";
 
 export const downloadRoutes = new Hono<{ Bindings: SubStoreEnv }>();
@@ -52,7 +53,7 @@ downloadRoutes.get("/download/file/:name/:token?", async (c) => {
       headers.set("content-disposition", `attachment; filename*=UTF-8''${filename}`);
     }
     if (file.subInfoUrl) {
-      const flow = await fetchFileFlowInfo(file.subInfoUrl, file.ua);
+      const flow = await fetchFileFlowInfo(file.subInfoUrl, file.subInfoUa || file.ua);
       setResponseHeader(headers, "subscription-userinfo", flow?.subscriptionUserinfo);
       setResponseHeader(headers, "profile-web-page-url", flow?.profileWebPageUrl);
       setResponseHeader(headers, "plan-name", flow?.planName);
@@ -97,6 +98,28 @@ downloadRoutes.get("/download/source/:name/:target?/:token?", async (c) => {
     target,
     allowOverrides: tokenKind === "main",
   });
+});
+
+downloadRoutes.get("/download/artifact/:name/:token?", async (c) => {
+  const token = getDownloadToken(c);
+  if (!(await isTokenValid(c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN, token))) return failed(c, "Download token is invalid", 403);
+  const artifact = await getArtifact(c.env, c.req.param("name"));
+  if (!artifact) return failed(c, "Artifact not found", 404);
+  const settings = await getSettings(c.env);
+  try {
+    const body = await buildArtifactOutput(c.env, artifact, {
+      settings,
+      runtime: { waitUntil: (promise: Promise<unknown>) => c.executionCtx.waitUntil(promise) },
+    });
+    return new Response(body, {
+      headers: {
+        "content-type": getTargetContentType(artifact.target),
+        "cache-control": "no-store",
+      },
+    });
+  } catch (error) {
+    return failed(c, error instanceof Error ? error.message : String(error), 500);
+  }
 });
 
 async function renderDownload(

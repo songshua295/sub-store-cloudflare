@@ -107,7 +107,12 @@ async function fetchFileUrls(
       throw error instanceof Error ? error : new Error(String(error));
     }
   }
-  if (segments.length === 0) throw new Error(`File ${file.name} has no usable remote content`);
+  // merge 模式下远程全部失败时允许回退到本地内容
+  const isMergeMode = file.mergeSources === "localFirst" || file.mergeSources === "remoteFirst";
+  const hasLocalContent = Boolean(String(file.content || "").trim());
+  if (segments.length === 0 && !(isMergeMode && hasLocalContent)) {
+    throw new Error(`File ${file.name} has no usable remote content`);
+  }
   return segments;
 }
 
@@ -151,10 +156,16 @@ async function buildMihomoConfigFile(
   }
 
   for (const rule of file.process) {
-    if (rule.type !== "yaml-patch") continue;
-    const patch = parseYamlObject(String(rule.patch || ""));
-    if (Object.keys(patch).length === 0) throw new Error("yaml-patch process rule needs a YAML object patch");
-    config = mergeDeep(config, patch);
+    if (rule.type === "yaml-patch") {
+      const patch = parseYamlObject(String(rule.patch || ""));
+      if (Object.keys(patch).length === 0) throw new Error("yaml-patch process rule needs a YAML object patch");
+      config = mergeDeep(config, patch);
+      continue;
+    }
+    if (rule.type === "add-proxies-from-subscription") {
+      config = await applyAddProxiesFromSubscription(env, config, rule, options.settings);
+      continue;
+    }
   }
 
   return { body: stringifyYaml(config), contentType: "text/yaml; charset=utf-8" };
@@ -165,6 +176,31 @@ function normalizeMihomoSourceType(file: FileRecord) {
   if (file.source === "remote" && file.url) return "remote";
   if (file.content) return "local";
   return "none";
+}
+
+/** add-proxies-from-subscription: replaces / prepends / appends the config's proxies with nodes from a subscription or collection. */
+async function applyAddProxiesFromSubscription(
+  env: SubStoreEnv,
+  config: JsonObject,
+  rule: FileProcessRule,
+  settings: AppSettings,
+) {
+  const ruleSourceType = rule.sourceType === "collection" ? "collection" : "subscription";
+  const sourceName = String(rule.sourceName || "").trim();
+  if (!sourceName) throw new Error("add-proxies-from-subscription needs a sourceName");
+  const nodes =
+    ruleSourceType === "collection"
+      ? await nodesFromCollection(env, sourceName, settings)
+      : await nodesFromSubscription(env, sourceName, settings);
+  const position = rule.position === "front" || rule.position === "back" ? rule.position : "replace";
+  const current = Array.isArray(config.proxies) ? (config.proxies as JsonObject[]) : [];
+  const proxies =
+    position === "replace"
+      ? nodes
+      : position === "front"
+        ? [...nodes, ...current]
+        : [...current, ...nodes];
+  return { ...config, proxies };
 }
 
 async function nodesFromSubscription(env: SubStoreEnv, sourceName: string, settings: AppSettings) {
@@ -288,6 +324,13 @@ export function validateFileProcess(process: FileProcessRule[]) {
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "yaml-patch must be a YAML object";
       } catch (error) {
         return `yaml-patch is not valid YAML: ${error instanceof Error ? error.message : String(error)}`;
+      }
+      continue;
+    }
+    if (rule.type === "add-proxies-from-subscription") {
+      if (!String(rule.sourceName || "").trim()) return "add-proxies-from-subscription needs a sourceName";
+      if (rule.position && !["front", "back", "replace"].includes(String(rule.position))) {
+        return "add-proxies-from-subscription position must be front, back or replace";
       }
       continue;
     }

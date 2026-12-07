@@ -199,6 +199,12 @@ export type FileRecord = {
   mode: string;
   /** Optional subscription URL whose flow headers are forwarded on download. */
   subInfoUrl: string;
+  /** Optional custom User-Agent for the flow-info request (falls back to ua). */
+  subInfoUa: string;
+  remark: string;
+  tag: string[];
+  icon: string;
+  isIconColor: boolean;
   process: FileProcessRule[];
   displayName: string;
   download: boolean;
@@ -210,12 +216,53 @@ export type FileRecord = {
 export type FileProcessRule = {
   type: string;
   patch?: string;
+  /** add-proxies-from-subscription: which store the nodes come from. */
+  sourceType?: "subscription" | "collection" | string;
+  /** add-proxies-from-subscription: subscription/collection id. */
+  sourceName?: string;
+  /** add-proxies-from-subscription: where the nodes go relative to config.proxies. */
+  position?: "front" | "back" | "replace" | string;
   [key: string]: unknown;
 };
 
-export type AppSettings = Record<string, unknown> & {
-  /** Per-request subrequest budget (default 45, clamped to 10..1000). Raise on paid Workers plans. */
-  subrequestLimit?: number;
+/** Named sync platform: one set of Gist or S3 credentials, selectable by label in sync tasks. */
+export type SyncPlatformRecord = {
+  /** User-facing label id (Chinese supported), referenced by artifact.platformId. */
+  id: string;
+  /** Optional display name; the UI falls back to id when empty. */
+  name: string;
+  type: "gist" | "s3";
+  gistToken: string;
+  githubApiUrl: string;
+  s3Endpoint: string;
+  s3Region: string;
+  s3Bucket: string;
+  s3AccessKeyId: string;
+  s3SecretAccessKey: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** Sync artifact: regenerates a source/collection/file for a fixed target and uploads it to Gist or S3. */
+export type ArtifactRecord = {
+  /** Doubles as the Gist filename / S3 object key, so it must stay URL-safe. */
+  id: string;
+  name: string;
+  sourceType: "source" | "collection" | "file";
+  source: string;
+  target: SubscriptionTarget;
+  displayName: string;
+  upload: boolean;
+  /** Remote sync channel. Legacy fallback; superseded by platformId when set. */
+  channel: "gist" | "s3";
+  /** Sync platform (labels the Gist/S3 credentials to use). Empty = legacy global settings. */
+  platformId: string;
+  /** Remote URL returned by the last successful sync (Gist raw URL or S3 object URL). */
+  url: string;
+  syncedAt?: number;
+  meta: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
 };
 
 export type AppConfig = {
@@ -223,5 +270,22 @@ export type AppConfig = {
   collections: CollectionRecord[];
   templates: TemplateRecord[];
   files?: FileRecord[];
+  artifacts?: ArtifactRecord[];
   settings?: AppSettings;
+};
+
+export type AppSettings = Record<string, unknown> & {
+  /** Per-request subrequest budget (default 45, clamped to 10..1000). Raise on paid Workers plans. */
+  subrequestLimit?: number;
+  /** GitHub token used by the artifact Gist sync. */
+  gistToken?: string;
+  /** Optional override of the GitHub API base URL (or a proxy prefix, see upstream). */
+  githubApiUrl?: string;
+  githubProxy?: string;
+  /** S3 sync channel: endpoint, bucket and keys for the artifact upload. */
+  s3Endpoint?: string;
+  s3Region?: string;
+  s3Bucket?: string;
+  s3AccessKeyId?: string;
+  s3SecretAccessKey?: string;
 };

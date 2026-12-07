@@ -127,6 +127,36 @@ const router = createRouter({
           },
         },
         {
+          path: '/sync',
+          component: () => import('@/views/Sync.vue'),
+          meta: {
+            title: 'sync',
+            needTabBar: true,
+            needNavBack: false,
+            supportsListSearch: true,
+          },
+        },
+        {
+          path: '/edit/sync/:id',
+          component: () => import('@/views/SyncEditor.vue'),
+          meta: {
+            title: 'syncEditor',
+            needTabBar: false,
+            needNavBack: true,
+            limitContentWidth: true,
+          },
+        },
+        {
+          path: '/edit/platform/:id',
+          component: () => import('@/views/PlatformEditor.vue'),
+          meta: {
+            title: 'platformEditor',
+            needTabBar: false,
+            needNavBack: true,
+            limitContentWidth: true,
+          },
+        },
+        {
           path: '/preview',
           component: () => import('@/views/Preview.vue'),
           meta: {
@@ -140,6 +170,16 @@ const router = createRouter({
           component: () => import('@/views/SubEditor.vue'),
           meta: {
             title: 'subEditor',
+            needTabBar: false,
+            needNavBack: true,
+            limitContentWidth: true,
+          },
+        },
+        {
+          path: '/edit/files/:id',
+          component: () => import('@/views/FileEditor.vue'),
+          meta: {
+            title: 'fileEditor',
             needTabBar: false,
             needNavBack: true,
             limitContentWidth: true,
@@ -248,6 +288,12 @@ router.beforeResolve(async (to, from) => {
           await useCloudflareApi().getOne('sub', name);
         } else if (to.params.editType === 'collections') {
           await useCloudflareApi().getOne('collection', name);
+        } else if (to.params.editType === 'files') {
+          await useCloudflareApi().getFileOne(name);
+        } else if (to.path.startsWith('/edit/sync/')) {
+          await useCloudflareApi().getArtifactOne(name);
+        } else if (to.path.startsWith('/edit/platform/')) {
+          await useCloudflareApi().getPlatformOne(name);
         }
       } catch {
         router.replace('/404');

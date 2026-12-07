@@ -24,6 +24,7 @@
     "types:check": "wrangler types ./src/worker-configuration.d.ts --config wrangler.jsonc --env-interface SubStoreEnv --include-runtime false --strict-vars false --check"
   },
   "dependencies": {
+    "aws4fetch": "^1.0.20",
     "hono": "^4.12.28",
     "json5": "^2.2.3",
     "yaml": "^2.9.0"

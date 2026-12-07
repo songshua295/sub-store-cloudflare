@@ -9,6 +9,7 @@ import { normalizeTargetAlias } from "./targets";
 import type {
   AppSettings,
   AppConfig,
+  ArtifactRecord,
   CollectionRecord,
   FileProcessRule,
   FileRecord,
@@ -17,6 +18,7 @@ import type {
   SubscriptionCollection,
   SubscriptionSource,
   SubscriptionTarget,
+  SyncPlatformRecord,
   TemplateRecord,
 } from "../types";
 
@@ -71,6 +73,11 @@ type FileRow = {
   source_name: string;
   mode: string;
   sub_info_url: string;
+  sub_info_ua?: string;
+  remark?: string;
+  tag_json?: string;
+  icon?: string;
+  is_icon_color?: number;
   process_json: string;
   display_name: string;
   download: number;
@@ -90,13 +97,14 @@ const SETTINGS_ID = "default";
 export class StorageImportError extends Error {}
 
 export async function getAppConfig(env: SubStoreEnv): Promise<AppConfig> {
-  const [sources, collections, templates, settings] = await Promise.all([
+  const [sources, collections, templates, settings, artifacts] = await Promise.all([
     listSources(env),
     listCollections(env),
     listTemplates(env),
     readSettings(env),
+    listArtifacts(env),
   ]);
-  return { sources, collections, templates, settings };
+  return { sources, collections, templates, settings, artifacts };
 }
 
 export async function listSources(env: SubStoreEnv) {
@@ -300,6 +308,11 @@ export async function prepareFileUpsert(env: SubStoreEnv, input: Partial<FileRec
     sourceName: stringValue(input.sourceName, existing?.sourceName || ""),
     mode: stringValue(input.mode, existing?.mode || ""),
     subInfoUrl: stringValue(input.subInfoUrl, existing?.subInfoUrl || ""),
+    subInfoUa: stringValue(input.subInfoUa, existing?.subInfoUa || ""),
+    remark: stringValue(input.remark, existing?.remark || ""),
+    tag: normalizeStringList(input.tag ?? existing?.tag),
+    icon: stringValue(input.icon, existing?.icon || ""),
+    isIconColor: input.isIconColor ?? existing?.isIconColor ?? true,
     process: normalizeProcess(input.process || existing?.process || []),
     displayName: stringValue(input.displayName, existing?.displayName || ""),
     download: input.download ?? existing?.download ?? false,
@@ -313,13 +326,14 @@ export async function prepareFileUpsert(env: SubStoreEnv, input: Partial<FileRec
 function fileUpsertStatement(env: SubStoreEnv, file: FileRecord) {
   const processJson = JSON.stringify(file.process);
   const metaJson = JSON.stringify(file.meta);
+  const tagJson = JSON.stringify(file.tag);
   assertD1TextSize(file.content, "File content");
   assertD1TextSize(file.url, "File url");
   assertD1TextSize(processJson, "File process");
   assertD1TextSize(metaJson, "File meta");
   return env.DB.prepare(
-    `INSERT INTO files (id, name, type, source, url, content, ua, merge_sources, ignore_failed_remote, source_type, source_name, mode, sub_info_url, process_json, display_name, download, meta_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO files (id, name, type, source, url, content, ua, merge_sources, ignore_failed_remote, source_type, source_name, mode, sub_info_url, sub_info_ua, remark, tag_json, icon, is_icon_color, process_json, display_name, download, meta_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        name = excluded.name,
        type = excluded.type,
@@ -333,6 +347,11 @@ function fileUpsertStatement(env: SubStoreEnv, file: FileRecord) {
        source_name = excluded.source_name,
        mode = excluded.mode,
        sub_info_url = excluded.sub_info_url,
+       sub_info_ua = excluded.sub_info_ua,
+       remark = excluded.remark,
+       tag_json = excluded.tag_json,
+       icon = excluded.icon,
+       is_icon_color = excluded.is_icon_color,
        process_json = excluded.process_json,
        display_name = excluded.display_name,
        download = excluded.download,
@@ -352,6 +371,11 @@ function fileUpsertStatement(env: SubStoreEnv, file: FileRecord) {
     file.sourceName,
     file.mode,
     file.subInfoUrl,
+    file.subInfoUa,
+    file.remark,
+    tagJson,
+    file.icon,
+    boolInt(file.isIconColor),
     processJson,
     file.displayName,
     boolInt(file.download),
@@ -381,6 +405,11 @@ function fileFromRow(row: FileRow): FileRecord {
     sourceName: row.source_name,
     mode: row.mode,
     subInfoUrl: row.sub_info_url,
+    subInfoUa: row.sub_info_ua || "",
+    remark: row.remark || "",
+    tag: normalizeStringList(parseJson(row.tag_json || "[]", [])),
+    icon: row.icon || "",
+    isIconColor: row.is_icon_color === undefined ? true : Boolean(row.is_icon_color),
     process: normalizeProcess(parseJson(row.process_json, [])),
     displayName: row.display_name,
     download: Boolean(row.download),
@@ -394,6 +423,252 @@ function normalizeProcess(value: unknown): FileProcessRule[] {
   return Array.isArray(value)
     ? (value.filter((item) => item && typeof item === "object" && !Array.isArray(item)) as FileProcessRule[])
     : [];
+}
+
+type ArtifactRow = {
+  id: string;
+  name: string;
+  source_type: string;
+  source: string;
+  target: string;
+  display_name: string;
+  upload: number;
+  channel?: string;
+  platform_id?: string;
+  url: string;
+  synced_at: number | null;
+  meta_json?: string;
+  created_at: number;
+  updated_at: number;
+};
+
+type PlatformRow = {
+  id: string;
+  value_json: string;
+  created_at: number;
+  updated_at: number;
+};
+
+export async function listArtifacts(env: SubStoreEnv) {
+  const rows = await env.DB.prepare("SELECT * FROM artifacts ORDER BY created_at ASC").all<ArtifactRow>();
+  return rows.results.map(artifactFromRow);
+}
+
+export async function getArtifact(env: SubStoreEnv, id: string) {
+  const row = await env.DB.prepare("SELECT * FROM artifacts WHERE id = ?").bind(id).first<ArtifactRow>();
+  return row ? artifactFromRow(row) : undefined;
+}
+
+export async function upsertArtifact(env: SubStoreEnv, input: Partial<ArtifactRecord>) {
+  const { artifact, statement } = await prepareArtifactUpsert(env, input);
+  await statement.run();
+  return artifact;
+}
+
+/** Builds the upsert without running it so callers can run it inside a larger D1 batch. */
+export async function prepareArtifactUpsert(env: SubStoreEnv, input: Partial<ArtifactRecord>, options: { createdAt?: number } = {}) {
+  const now = Date.now();
+  // Artifact ids double as remote filenames (Gist / S3), so they keep their original
+  // case and unicode (e.g. Chinese) instead of going through the ASCII-only toId().
+  const id = String(input.id || input.name || "artifact").trim().slice(0, 100) || "artifact";
+  const existing = await getArtifact(env, id);
+  const artifact: ArtifactRecord = {
+    id,
+    name: stringValue(input.name, existing?.name || id),
+    sourceType: input.sourceType === "collection" || input.sourceType === "file" ? input.sourceType : "source",
+    source: stringValue(input.source, existing?.source || ""),
+    target: normalizeTargetValue(input.target || existing?.target || "mihomo"),
+    displayName: stringValue(input.displayName, existing?.displayName || ""),
+    upload: input.upload ?? existing?.upload ?? true,
+    channel: input.channel === "s3" ? "s3" : input.channel === "gist" ? "gist" : existing?.channel === "s3" ? "s3" : "gist",
+    platformId: stringValue(input.platformId, existing?.platformId || ""),
+    url: stringValue(input.url, existing?.url || ""),
+    syncedAt: input.syncedAt ?? existing?.syncedAt,
+    meta: normalizeMeta(input.meta, existing?.meta),
+    createdAt: existing?.createdAt || options.createdAt || now,
+    updatedAt: now,
+  };
+  return { artifact, statement: artifactUpsertStatement(env, artifact) };
+}
+
+function artifactUpsertStatement(env: SubStoreEnv, artifact: ArtifactRecord) {
+  const metaJson = JSON.stringify(artifact.meta);
+  return env.DB.prepare(
+    `INSERT INTO artifacts (id, name, source_type, source, target, display_name, upload, channel, platform_id, url, synced_at, meta_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       source_type = excluded.source_type,
+       source = excluded.source,
+       target = excluded.target,
+       display_name = excluded.display_name,
+       upload = excluded.upload,
+       channel = excluded.channel,
+       platform_id = excluded.platform_id,
+       url = excluded.url,
+       synced_at = excluded.synced_at,
+       meta_json = excluded.meta_json,
+       updated_at = excluded.updated_at`,
+  ).bind(
+    artifact.id,
+    artifact.name,
+    artifact.sourceType,
+    artifact.source,
+    artifact.target,
+    artifact.displayName,
+    boolInt(artifact.upload),
+    artifact.channel,
+    artifact.platformId,
+    artifact.url,
+    artifact.syncedAt ?? null,
+    metaJson,
+    artifact.createdAt,
+    artifact.updatedAt,
+  );
+}
+
+function artifactFromRow(row: ArtifactRow): ArtifactRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    sourceType: row.source_type === "collection" || row.source_type === "file" ? row.source_type : "source",
+    source: row.source,
+    target: normalizeTargetValue(row.target),
+    displayName: row.display_name,
+    upload: Boolean(row.upload),
+    channel: row.channel === "s3" ? "s3" : "gist",
+    platformId: row.platform_id || "",
+    url: row.url,
+    syncedAt: row.synced_at ?? undefined,
+    meta: normalizeMeta(parseJson(row.meta_json || "{}", {})),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function deleteArtifact(env: SubStoreEnv, id: string) {
+  await env.DB.prepare("DELETE FROM artifacts WHERE id = ?").bind(id).run();
+}
+
+function artifactImportStatements(env: SubStoreEnv, artifacts: Partial<ArtifactRecord>[], now: number) {
+  return artifacts.map((input, index) => {
+    const id = String(input.id || input.name || "artifact").trim().slice(0, 100) || "artifact";
+    return artifactUpsertStatement(env, {
+      id,
+      name: stringValue(input.name, id),
+      sourceType: input.sourceType === "collection" || input.sourceType === "file" ? input.sourceType : "source",
+      source: stringValue(input.source, ""),
+      target: normalizeTargetValue(input.target || "mihomo"),
+      displayName: stringValue(input.displayName, ""),
+      upload: input.upload ?? true,
+      channel: input.channel === "s3" ? "s3" : "gist",
+      platformId: stringValue(input.platformId, ""),
+      url: stringValue(input.url, ""),
+      syncedAt: input.syncedAt,
+      meta: normalizeMeta(input.meta),
+      createdAt: now + index,
+      updatedAt: now,
+    });
+  });
+}
+
+export async function listPlatforms(env: SubStoreEnv) {
+  const rows = await env.DB.prepare("SELECT * FROM platforms ORDER BY created_at ASC").all<PlatformRow>();
+  return rows.results.map(platformFromRow);
+}
+
+export async function getPlatform(env: SubStoreEnv, id: string) {
+  const row = await env.DB.prepare("SELECT * FROM platforms WHERE id = ?").bind(id).first<PlatformRow>();
+  return row ? platformFromRow(row) : undefined;
+}
+
+export async function upsertPlatform(env: SubStoreEnv, input: Partial<SyncPlatformRecord>) {
+  const { platform, statement } = await preparePlatformUpsert(env, input);
+  await statement.run();
+  return platform;
+}
+
+export async function preparePlatformUpsert(env: SubStoreEnv, input: Partial<SyncPlatformRecord>, options: { createdAt?: number } = {}) {
+  const now = Date.now();
+  // Platform ids are user-facing labels (Chinese supported), same rules as artifact ids.
+  const id = String(input.id || input.name || "platform").trim().slice(0, 100) || "platform";
+  const existing = await getPlatform(env, id);
+  const platform: SyncPlatformRecord = {
+    id,
+    name: stringValue(input.name, existing?.name || ""),
+    type: input.type === "s3" ? "s3" : "gist",
+    gistToken: stringValue(input.gistToken, existing?.gistToken || ""),
+    githubApiUrl: stringValue(input.githubApiUrl, existing?.githubApiUrl || ""),
+    s3Endpoint: stringValue(input.s3Endpoint, existing?.s3Endpoint || ""),
+    s3Region: stringValue(input.s3Region, existing?.s3Region || ""),
+    s3Bucket: stringValue(input.s3Bucket, existing?.s3Bucket || ""),
+    s3AccessKeyId: stringValue(input.s3AccessKeyId, existing?.s3AccessKeyId || ""),
+    s3SecretAccessKey: stringValue(input.s3SecretAccessKey, existing?.s3SecretAccessKey || ""),
+    createdAt: existing?.createdAt || options.createdAt || now,
+    updatedAt: now,
+  };
+  return { platform, statement: platformUpsertStatement(env, platform) };
+}
+
+function platformUpsertStatement(env: SubStoreEnv, platform: SyncPlatformRecord) {
+  const valueJson = JSON.stringify({
+    name: platform.name,
+    type: platform.type,
+    gistToken: platform.gistToken,
+    githubApiUrl: platform.githubApiUrl,
+    s3Endpoint: platform.s3Endpoint,
+    s3Region: platform.s3Region,
+    s3Bucket: platform.s3Bucket,
+    s3AccessKeyId: platform.s3AccessKeyId,
+    s3SecretAccessKey: platform.s3SecretAccessKey,
+  });
+  return env.DB.prepare(
+    `INSERT INTO platforms (id, value_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+  ).bind(platform.id, valueJson, platform.createdAt, platform.updatedAt);
+}
+
+function platformFromRow(row: PlatformRow): SyncPlatformRecord {
+  const value = parseJson(row.value_json || "{}", {}) as Record<string, unknown>;
+  return {
+    id: row.id,
+    name: typeof value.name === "string" ? value.name : "",
+    type: value.type === "s3" ? "s3" : "gist",
+    gistToken: typeof value.gistToken === "string" ? value.gistToken : "",
+    githubApiUrl: typeof value.githubApiUrl === "string" ? value.githubApiUrl : "",
+    s3Endpoint: typeof value.s3Endpoint === "string" ? value.s3Endpoint : "",
+    s3Region: typeof value.s3Region === "string" ? value.s3Region : "",
+    s3Bucket: typeof value.s3Bucket === "string" ? value.s3Bucket : "",
+    s3AccessKeyId: typeof value.s3AccessKeyId === "string" ? value.s3AccessKeyId : "",
+    s3SecretAccessKey: typeof value.s3SecretAccessKey === "string" ? value.s3SecretAccessKey : "",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function deletePlatform(env: SubStoreEnv, id: string) {
+  await env.DB.prepare("DELETE FROM platforms WHERE id = ?").bind(id).run();
+}
+
+function platformImportStatements(env: SubStoreEnv, platforms: Partial<SyncPlatformRecord>[], now: number) {
+  return platforms.map((input, index) => {
+    const id = String(input.id || input.name || "platform").trim().slice(0, 100) || "platform";
+    return platformUpsertStatement(env, {
+      id,
+      name: stringValue(input.name, ""),
+      type: input.type === "s3" ? "s3" : "gist",
+      gistToken: stringValue(input.gistToken, ""),
+      githubApiUrl: stringValue(input.githubApiUrl, ""),
+      s3Endpoint: stringValue(input.s3Endpoint, ""),
+      s3Region: stringValue(input.s3Region, ""),
+      s3Bucket: stringValue(input.s3Bucket, ""),
+      s3AccessKeyId: stringValue(input.s3AccessKeyId, ""),
+      s3SecretAccessKey: stringValue(input.s3SecretAccessKey, ""),
+      createdAt: now + index,
+      updatedAt: now,
+    });
+  });
 }
 
 export async function listTemplates(env: SubStoreEnv) {
@@ -483,6 +758,8 @@ export async function exportStorage(env: SubStoreEnv) {
     collections: config.collections,
     templates: config.templates.filter((template) => !BUILTIN_TEMPLATE_IDS.has(template.id)),
     files: await listFiles(env),
+    artifacts: await listArtifacts(env),
+    platforms: await listPlatforms(env),
   };
 }
 
@@ -500,6 +777,8 @@ export async function importStorage(env: SubStoreEnv, input: unknown) {
     ...templateImportStatements(env, payload.templates, now),
     ...collectionImportStatements(env, payload.collections, now),
     ...fileImportStatements(env, payload.files, now),
+    ...artifactImportStatements(env, payload.artifacts, now),
+    ...platformImportStatements(env, payload.platforms, now),
   ];
   await env.DB.batch(statements);
   return {
@@ -508,6 +787,8 @@ export async function importStorage(env: SubStoreEnv, input: unknown) {
     collections: payload.collections.length,
     templates: payload.templates.length,
     files: payload.files.length,
+    artifacts: payload.artifacts.length,
+    platforms: payload.platforms.length,
   };
 }
 
@@ -684,19 +965,65 @@ function normalizeStoragePayload(input: unknown) {
     : [];
   const templates = Array.isArray(payload.templates) ? payload.templates.map(normalizeTemplateInput).filter(Boolean) as Partial<TemplateRecord>[] : [];
   const files = Array.isArray(payload.files) ? payload.files.map(normalizeFileInput).filter(Boolean) as Partial<FileRecord>[] : [];
+  const artifacts = Array.isArray(payload.artifacts) ? payload.artifacts.map(normalizeArtifactInput).filter(Boolean) as Partial<ArtifactRecord>[] : [];
+  const platforms = Array.isArray(payload.platforms) ? payload.platforms.map(normalizePlatformInput).filter(Boolean) as Partial<SyncPlatformRecord>[] : [];
   validateImportIds(sources, "Source");
   validateImportIds(collections, "Collection");
   validateImportIds(templates, "Template");
   validateImportIds(files, "File");
-  return { settings: normalizeMeta(payload.settings), sources, collections, templates, files };
+  validateImportIds(artifacts, "Artifact", (id) => id.trim().slice(0, 100));
+  validateImportIds(platforms, "Platform", (id) => id.trim().slice(0, 100));
+  return { settings: normalizeMeta(payload.settings), sources, collections, templates, files, artifacts, platforms };
+}
+
+function normalizeArtifactInput(input: unknown): Partial<ArtifactRecord> | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const artifact = input as Record<string, unknown>;
+  const id = stringValue(artifact.id || artifact.name, "");
+  if (!id) return undefined;
+  const sourceType = artifact.sourceType === "collection" || artifact.sourceType === "file" ? artifact.sourceType : "source";
+  if (!stringValue(artifact.source, "")) return undefined;
+  return {
+    id,
+    name: stringValue(artifact.name, id),
+    sourceType,
+    source: stringValue(artifact.source, ""),
+    target: normalizeTargetValue(artifact.target || "mihomo"),
+    displayName: stringValue(artifact.displayName, ""),
+    upload: artifact.upload !== false,
+    channel: artifact.channel === "s3" ? "s3" : "gist",
+    platformId: stringValue(artifact.platformId, ""),
+    url: stringValue(artifact.url, ""),
+    syncedAt: typeof artifact.syncedAt === "number" ? artifact.syncedAt : undefined,
+    meta: normalizeMeta(artifact.meta),
+  };
+}
+
+function normalizePlatformInput(input: unknown): Partial<SyncPlatformRecord> | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const platform = input as Record<string, unknown>;
+  const id = stringValue(platform.id || platform.name, "");
+  if (!id) return undefined;
+  return {
+    id,
+    name: stringValue(platform.name, ""),
+    type: platform.type === "s3" ? "s3" : "gist",
+    gistToken: stringValue(platform.gistToken, ""),
+    githubApiUrl: stringValue(platform.githubApiUrl, ""),
+    s3Endpoint: stringValue(platform.s3Endpoint, ""),
+    s3Region: stringValue(platform.s3Region, ""),
+    s3Bucket: stringValue(platform.s3Bucket, ""),
+    s3AccessKeyId: stringValue(platform.s3AccessKeyId, ""),
+    s3SecretAccessKey: stringValue(platform.s3SecretAccessKey, ""),
+  };
 }
 
 // Imported ids are normalized the same way as before (so older backups keep importing),
 // but two different entries may not collapse to one id and silently overwrite each other.
-function validateImportIds(records: { id?: string }[], label: string) {
+function validateImportIds(records: { id?: string }[], label: string, normalize: (id: string) => string = toId) {
   const seen = new Set<string>();
   for (const record of records) {
-    const normalized = toId(record.id || "");
+    const normalized = normalize(record.id || "");
     if (seen.has(normalized)) throw new StorageImportError(`${label} id appears more than once in the import: ${normalized}`);
     seen.add(normalized);
     record.id = normalized;
@@ -720,6 +1047,11 @@ function fileImportStatements(env: SubStoreEnv, files: Partial<FileRecord>[], no
       sourceName: stringValue(input.sourceName, ""),
       mode: stringValue(input.mode, ""),
       subInfoUrl: stringValue(input.subInfoUrl, ""),
+      subInfoUa: stringValue(input.subInfoUa, ""),
+      remark: stringValue(input.remark, ""),
+      tag: normalizeStringList(input.tag),
+      icon: stringValue(input.icon, ""),
+      isIconColor: input.isIconColor !== false,
       process: normalizeProcess(input.process),
       displayName: stringValue(input.displayName, ""),
       download: input.download === true,
@@ -749,6 +1081,11 @@ function normalizeFileInput(input: unknown): Partial<FileRecord> | undefined {
     sourceName: stringValue(file.sourceName, ""),
     mode: stringValue(file.mode, ""),
     subInfoUrl: stringValue(file.subInfoUrl, ""),
+    subInfoUa: stringValue(file.subInfoUa, ""),
+    remark: stringValue(file.remark, ""),
+    tag: normalizeStringList(file.tag),
+    icon: stringValue(file.icon, ""),
+    isIconColor: file.isIconColor !== false,
     process: normalizeProcess(file.process),
     displayName: stringValue(file.displayName, ""),
     download: file.download === true,
@@ -859,6 +1196,13 @@ function stringArray(value: unknown) {
 
 function normalizeTargetValue(value: unknown): SubscriptionTarget {
   return normalizeTargetAlias(value) || "mihomo";
+}
+
+function normalizeStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter((item) => item.length > 0);
 }
 
 function stringValue(value: unknown, fallback: string) {

@@ -1,7 +1,65 @@
 interface SubsStoreState {
   subs: Sub[];
   collections: Collection[];
+  files: SubStoreFile[];
+  artifacts: SubStoreArtifact[];
+  platforms: SubStorePlatform[];
   flows: FlowsDict;
+}
+
+interface SubStorePlatform {
+  id: string;
+  name?: string;
+  type: 'gist' | 's3';
+  gistToken?: string;
+  githubApiUrl?: string;
+  s3Endpoint?: string;
+  s3Region?: string;
+  s3Bucket?: string;
+  s3AccessKeyId?: string;
+  s3SecretAccessKey?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+interface SubStoreFile {
+  id: string;
+  name: string;
+  type: 'text' | 'mihomoConfig';
+  source?: string;
+  url?: string;
+  ua?: string;
+  mergeSources?: string;
+  ignoreFailedRemote?: boolean;
+  sourceType?: string;
+  sourceName?: string;
+  mode?: string;
+  subInfoUrl?: string;
+  subInfoUa?: string;
+  remark?: string;
+  tag?: string[];
+  icon?: string;
+  isIconColor?: boolean;
+  displayName?: string;
+  download?: boolean;
+  process?: Record<string, unknown>[];
+}
+
+interface SubStoreArtifact {
+  id: string;
+  name: string;
+  sourceType: 'source' | 'collection' | 'file';
+  source: string;
+  target: string;
+  displayName?: string;
+  upload?: boolean;
+  channel?: 'gist' | 's3';
+  platformId?: string;
+  url?: string;
+  syncedAt?: number;
+  lastSyncError?: string;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 interface FlowsDict {

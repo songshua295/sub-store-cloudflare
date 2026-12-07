@@ -69,12 +69,16 @@ export const useSubsStore = defineStore('subsStore', {
     return {
       subs: [],
       collections: [],
+      files: [],
+      artifacts: [],
+      platforms: [],
       flows: {},
     };
   },
   getters: {
     hasSubs: ({ subs }): boolean => subs.length > 0,
     hasCollections: ({ collections }): boolean => collections.length > 0,
+    hasArtifacts: ({ artifacts }): boolean => artifacts.length > 0,
     getOneSub:
       ({ subs }): GetOne<Sub> =>
       (name: string) =>
@@ -109,6 +113,24 @@ export const useSubsStore = defineStore('subsStore', {
             });
           }
         }, 'subs.getCollections'),
+        runFrontendRequestTask(async () => {
+          const res = await cloudflareApi.getFiles();
+          if ('data' in res.data) {
+            this.files = res.data.data;
+          }
+        }, 'subs.getFiles'),
+        runFrontendRequestTask(async () => {
+          const res = await cloudflareApi.getArtifacts();
+          if ('data' in res.data) {
+            this.artifacts = res.data.data;
+          }
+        }, 'subs.getArtifacts'),
+        runFrontendRequestTask(async () => {
+          const res = await cloudflareApi.getPlatforms();
+          if ('data' in res.data) {
+            this.platforms = res.data.data;
+          }
+        }, 'subs.getPlatforms'),
       ]);
     },
     setOneData(type: string, name: string, data: any) {

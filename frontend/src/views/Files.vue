@@ -1,165 +1,210 @@
 <template>
-  <div class="files-page">
-    <section class="file-card">
-      <div class="card-head">
-        <h2>{{ t('filesPage.title') }}</h2>
-        <nut-button type="primary" size="small" @click="openCreate">{{ t('filesPage.create') }}</nut-button>
+  <div class="files-list-wrapper">
+    <!-- 新建文件弹窗 -->
+    <nut-popup
+      v-model:visible="addFileBtnIsVisible"
+      pop-class="add-file-popup"
+      position="bottom"
+      :style="{
+        height: 'calc(160px + env(safe-area-inset-bottom))',
+        padding: '20px 12px 0 12px',
+      }"
+      close-icon="close-little"
+      z-index="11000"
+      closeable
+      round
+    >
+      <div class="title-btn">
+        <p class="add-file-panel-title">{{ t('filesPage.create') }}</p>
       </div>
-      <p>{{ t('filesPage.desc') }}</p>
+      <ul class="add-file-panel-list">
+        <li>
+          <router-link :to="{ path: '/edit/files/UNTITLED', query: { type: 'text' } }" class="router-link">
+            <svg-icon name="file" class="add-panel-icon" />
+            <span>{{ t('filesPage.fields.typeText') }}</span>
+          </router-link>
+        </li>
+        <li>
+          <router-link :to="{ path: '/edit/files/UNTITLED', query: { type: 'mihomoConfig' } }" class="router-link">
+            <svg-icon name="json" class="add-panel-icon" />
+            <span>{{ t('filesPage.fields.typeMihomo') }}</span>
+          </router-link>
+        </li>
+      </ul>
+    </nut-popup>
 
-      <p v-if="files.length === 0 && !editorOpen" class="empty">{{ t('filesPage.empty') }}</p>
-      <div v-for="file in files" :key="file.id" class="list-item">
-        <div class="list-item-main">
-          <strong>
-            {{ file.displayName || file.name }}
-            <span class="badge">{{ file.type === 'mihomoConfig' ? t('filesPage.fields.typeMihomo') : t('filesPage.fields.typeText') }}</span>
-          </strong>
-          <small>{{ file.id }}</small>
-        </div>
-        <div class="actions">
-          <nut-button plain type="primary" size="mini" @click="openEdit(file)">{{ t('filesPage.edit') }}</nut-button>
-          <nut-button plain size="mini" @click="copyLink(file)">{{ t('filesPage.copyLink') }}</nut-button>
-          <nut-button plain type="danger" size="mini" @click="removeFile(file)">{{ t('myPage.btn.delete') }}</nut-button>
+    <!-- 有数据 -->
+    <div v-if="files.length > 0" class="files-list-content">
+      <div class="title-wrappers">
+        <p class="list-title">
+          <span class="list-title-text">{{ `${t('filesPage.title')}(${filteredFiles.length})` }}</span>
+        </p>
+      </div>
+      <template v-if="!listSearchStore.hasQuery">
+      <draggable
+        class="list-draggable"
+        v-model="files"
+        item-key="id"
+        :scroll-sensitivity="200"
+        :force-fallback="true"
+        :scroll-speed="8"
+        :scroll="true"
+        v-bind="{
+          animation: 200,
+          disabled: false,
+          delay: 200,
+          chosenClass: 'chosensub',
+          handle: 'div',
+        }"
+        @change="changeSort"
+        @start="handleDragStart"
+        @end="handleDragEnd"
+      >
+        <template #item="{ element }">
+          <div :key="element.id" class="draggable-item">
+            <div
+              class="file-item-wrapper"
+              tabindex="0"
+              @click="openEdit(element)"
+              @keydown.enter.self="openEdit(element)"
+            >
+              <div class="file-img-wrappers">
+                <div class="file-icon">
+                  <img
+                    v-if="element.icon && !iconFailedSet.has(element.id)"
+                    :src="element.icon"
+                    class="card-icon-img"
+                    @error="iconFailedSet.add(element.id)"
+                  />
+                  <svg-icon v-else :name="element.type === 'mihomoConfig' ? 'json' : 'file'" class="card-icon" />
+                </div>
+              </div>
+              <div class="file-item-content">
+                <div class="file-item-title-wrapper">
+                  <h3 class="file-item-title" :title="element.displayName || element.name">
+                    <span class="file-item-name">{{ element.displayName || element.name }}</span>
+                  </h3>
+                  <div class="file-item-menu">
+                    <button
+                      class="compare-sub-link"
+                      :aria-label="t('filesPage.copyLink')"
+                      :title="t('filesPage.copyLink')"
+                      @click.stop="onClickCopyLink(element)"
+                    >
+                      <font-awesome-icon icon="fa-solid fa-clone" />
+                    </button>
+                    <button
+                      class="copy-sub-link"
+                      :aria-label="t('filesPage.edit')"
+                      :title="t('filesPage.edit')"
+                      @click.stop="openEdit(element)"
+                    >
+                      <font-awesome-icon icon="fa-solid fa-pen-nib" />
+                    </button>
+                    <button
+                      class="refresh-sub-flow"
+                      :aria-label="t('filesPage.delete')"
+                      :title="t('filesPage.delete')"
+                      @click.stop="onClickDelete(element)"
+                    >
+                      <font-awesome-icon icon="fa-solid fa-trash-can" />
+                    </button>
+                  </div>
+                </div>
+                <div class="file-item-tag-row" v-if="element.tag?.length">
+                  <span v-for="tag in element.tag" :key="tag" class="file-item-tag">{{ tag }}</span>
+                </div>
+                <div class="file-item-detail">
+                  <span>{{ element.id }}</span>
+                  <span>{{ fileSourceText(element) }}</span>
+                  <span v-if="element.remark">{{ element.remark }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </draggable>
+      </template>
+      <div v-else class="list-draggable">
+        <div v-for="file in filteredFiles" :key="file.id" class="draggable-item">
+          <div
+            class="file-item-wrapper"
+            tabindex="0"
+            @click="openEdit(file)"
+            @keydown.enter.self="openEdit(file)"
+          >
+            <div class="file-img-wrappers">
+              <div class="file-icon">
+                <img
+                  v-if="file.icon && !iconFailedSet.has(file.id)"
+                  :src="file.icon"
+                  class="card-icon-img"
+                  @error="iconFailedSet.add(file.id)"
+                />
+                <svg-icon v-else :name="file.type === 'mihomoConfig' ? 'json' : 'file'" class="card-icon" />
+              </div>
+            </div>
+            <div class="file-item-content">
+              <div class="file-item-title-wrapper">
+                <h3 class="file-item-title" :title="file.displayName || file.name">
+                  <span class="file-item-name">{{ file.displayName || file.name }}</span>
+                </h3>
+                <div class="file-item-menu">
+                  <button
+                    class="compare-sub-link"
+                    :aria-label="t('filesPage.copyLink')"
+                    :title="t('filesPage.copyLink')"
+                    @click.stop="onClickCopyLink(file)"
+                  >
+                    <font-awesome-icon icon="fa-solid fa-clone" />
+                  </button>
+                  <button
+                    class="copy-sub-link"
+                    :aria-label="t('filesPage.edit')"
+                    :title="t('filesPage.edit')"
+                    @click.stop="openEdit(file)"
+                  >
+                    <font-awesome-icon icon="fa-solid fa-pen-nib" />
+                  </button>
+                  <button
+                    class="refresh-sub-flow"
+                    :aria-label="t('filesPage.delete')"
+                    :title="t('filesPage.delete')"
+                    @click.stop="onClickDelete(file)"
+                  >
+                    <font-awesome-icon icon="fa-solid fa-trash-can" />
+                  </button>
+                </div>
+              </div>
+              <div class="file-item-tag-row" v-if="file.tag?.length">
+                <span v-for="tag in file.tag" :key="tag" class="file-item-tag">{{ tag }}</span>
+              </div>
+              <div class="file-item-detail">
+                <span>{{ file.id }}</span>
+                <span>{{ fileSourceText(file) }}</span>
+                <span v-if="file.remark">{{ file.remark }}</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-    </section>
+    </div>
 
-    <section v-if="editorOpen" class="file-card">
-      <h2>{{ editingId ? t('filesPage.edit') : t('filesPage.create') }}</h2>
-      <form class="file-form" novalidate @submit.prevent="saveFile">
-        <label class="field">
-          <span class="field-label">{{ t('filesPage.fields.id') }}</span>
-          <input
-            v-model.trim="form.id"
-            type="text"
-            :disabled="Boolean(editingId)"
-            :placeholder="t('filesPage.fields.idHint')"
-          />
-        </label>
-        <label class="field">
-          <span class="field-label">{{ t('filesPage.fields.displayName') }}</span>
-          <input v-model.trim="form.displayName" type="text" />
-        </label>
-        <label class="field">
-          <span class="field-label">{{ t('filesPage.fields.type') }}</span>
-          <select v-model="form.type">
-            <option value="text">{{ t('filesPage.fields.typeText') }}</option>
-            <option value="mihomoConfig">{{ t('filesPage.fields.typeMihomo') }}</option>
-          </select>
-        </label>
-
-        <template v-if="form.type === 'text'">
-          <label class="field">
-            <span class="field-label">{{ t('filesPage.fields.source') }}</span>
-            <select v-model="form.source">
-              <option value="local">{{ t('filesPage.fields.sourceLocal') }}</option>
-              <option value="remote">{{ t('filesPage.fields.sourceRemote') }}</option>
-            </select>
-          </label>
-          <label v-if="form.source === 'remote'" class="field">
-            <span class="field-label">{{ t('filesPage.fields.url') }}</span>
-            <textarea v-model="form.url" class="compact" />
-          </label>
-          <label v-if="form.source === 'remote'" class="field">
-            <span class="field-label">{{ t('filesPage.fields.mergeSources') }}</span>
-            <select v-model="form.mergeSources">
-              <option value="">{{ t('filesPage.fields.mergeNone') }}</option>
-              <option value="localFirst">{{ t('filesPage.fields.mergeLocalFirst') }}</option>
-              <option value="remoteFirst">{{ t('filesPage.fields.mergeRemoteFirst') }}</option>
-            </select>
-          </label>
-          <label v-if="form.source === 'remote'" class="field">
-            <span class="field-label">{{ t('filesPage.fields.ua') }}</span>
-            <input v-model.trim="form.ua" type="text" />
-          </label>
-        </template>
-
-        <label class="field field-wide">
-          <span class="field-label">{{ t('filesPage.fields.content') }}</span>
-          <textarea v-model="form.content" :placeholder="t('filesPage.fields.contentPlaceholder')" />
-        </label>
-
-        <template v-if="form.type === 'mihomoConfig'">
-          <label class="field">
-            <span class="field-label">{{ t('filesPage.fields.sourceType') }}</span>
-            <select v-model="form.sourceType">
-              <option value="none">{{ t('filesPage.fields.sourceTypeNone') }}</option>
-              <option value="local">{{ t('filesPage.fields.sourceTypeLocal') }}</option>
-              <option value="remote">{{ t('filesPage.fields.sourceTypeRemote') }}</option>
-              <option value="subscription">{{ t('filesPage.fields.sourceTypeSubscription') }}</option>
-              <option value="collection">{{ t('filesPage.fields.sourceTypeCollection') }}</option>
-            </select>
-          </label>
-          <label v-if="form.sourceType === 'remote'" class="field">
-            <span class="field-label">{{ t('filesPage.fields.url') }}</span>
-            <textarea v-model="form.url" class="compact" />
-          </label>
-          <label v-if="form.sourceType === 'remote'" class="field">
-            <span class="field-label">{{ t('filesPage.fields.mode') }}</span>
-            <select v-model="form.mode">
-              <option value="">{{ t('filesPage.fields.modeRaw') }}</option>
-              <option value="proxy">{{ t('filesPage.fields.modeProxy') }}</option>
-            </select>
-          </label>
-          <label v-if="form.sourceType === 'remote'" class="field">
-            <span class="field-label">{{ t('filesPage.fields.ua') }}</span>
-            <input v-model.trim="form.ua" type="text" />
-          </label>
-          <label v-if="isNamedSourceType" class="field">
-            <span class="field-label">{{ t('filesPage.fields.sourceName') }}</span>
-            <select v-model="form.sourceName">
-              <option v-for="option in sourceNameOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
-            </select>
-          </label>
-        </template>
-
-        <label v-if="form.type === 'text' || (form.type === 'mihomoConfig' && form.sourceType === 'remote')" class="field">
-          <span class="field-label">{{ t('filesPage.fields.ignoreFailedRemote') }}</span>
-          <select v-model="form.ignoreFailedRemote">
-            <option :value="false">{{ t('filesPage.fields.ignoreFailedFail') }}</option>
-            <option :value="true">{{ t('filesPage.fields.ignoreFailedSkip') }}</option>
-          </select>
-        </label>
-
-        <template v-if="form.type === 'mihomoConfig'">
-          <label class="field field-wide">
-            <span class="field-label">{{ t('filesPage.fields.subInfoUrl') }}</span>
-            <input v-model.trim="form.subInfoUrl" type="url" :placeholder="t('filesPage.fields.subInfoUrlHint')" />
-          </label>
-          <label class="field field-wide">
-            <span class="field-label">{{ t('filesPage.fields.yamlPatch') }}</span>
-            <textarea v-model="yamlPatch" :placeholder="t('filesPage.fields.yamlPatchHint')" class="compact" />
-            <span class="field-hint">{{ t('filesPage.fields.yamlPatchHint') }}</span>
-          </label>
-        </template>
-
-        <label v-if="form.type === 'text' || form.type === 'mihomoConfig'" class="field">
-          <span class="field-label">{{ t('filesPage.fields.download') }}</span>
-          <select v-model="form.download">
-            <option :value="false">{{ t('filesPage.fields.downloadNo') }}</option>
-            <option :value="true">{{ t('filesPage.fields.downloadYes') }}</option>
-          </select>
-        </label>
-
-        <div class="form-actions">
-          <nut-button plain size="small" @click="closeEditor">{{ t('filesPage.cancel') }}</nut-button>
-          <nut-button plain type="primary" size="small" :loading="previewing" @click="runPreview">{{ t('filesPage.preview') }}</nut-button>
-          <nut-button type="primary" size="small" native-type="submit" :loading="saving">{{ t('filesPage.save') }}</nut-button>
-        </div>
-      </form>
-
-      <textarea v-if="previewOutput !== null" v-model="previewOutput" readonly class="preview-output" :placeholder="t('filesPage.previewOutput')" />
-      <div v-if="fileLink" class="created-link">
-        <div class="created-link-head">
-          <strong>{{ t('filesPage.link') }}</strong>
-        </div>
-        <div class="created-link-body">
-          <code>{{ fileLink }}</code>
-          <nut-button type="primary" size="small" @click="copyText(fileLink)">
-            <font-awesome-icon icon="fa-solid fa-clone" />
-            {{ t('filesPage.copyLink') }}
-          </nut-button>
-        </div>
+    <!-- 空状态 -->
+    <p v-if="files.length > 0 && filteredFiles.length === 0 && listSearchStore.hasQuery" class="search-empty">
+      {{ t('filesPage.empty') }}
+    </p>
+    <section v-else-if="filteredFiles.length === 0" class="onboarding-card onboarding-empty">
+      <span class="onboarding-kicker">{{ t('filesPage.title') }}</span>
+      <h3>{{ t('filesPage.desc') }}</h3>
+      <p>{{ t('filesPage.empty') }}</p>
+      <div class="onboarding-buttons">
+        <router-link :to="{ path: '/edit/files/UNTITLED', query: { type: 'text' } }" class="onboarding-action">
+          <nut-button type="primary" size="small">{{ t('filesPage.fields.typeText') }}</nut-button>
+        </router-link>
+        <router-link :to="{ path: '/edit/files/UNTITLED', query: { type: 'mihomoConfig' } }" class="onboarding-action">
+          <nut-button plain type="primary" size="small">{{ t('filesPage.fields.typeMihomo') }}</nut-button>
+        </router-link>
       </div>
     </section>
   </div>
@@ -169,288 +214,432 @@
 import { Dialog } from '@nutui/nutui';
 import axios from 'axios';
 import { storeToRefs } from 'pinia';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
+import draggable from 'vuedraggable';
 import { useCloudflareApi } from '@/api/app';
+import request from '@/api';
 import { useAppNotifyStore } from '@/store/appNotify';
+import { useListSearchStore } from '@/store/listSearch';
+import { useMethodStore } from '@/store/methodStore';
 import { useSubsStore } from '@/store/subs';
 
-type FileItem = {
-  id: string;
-  name: string;
-  type: 'text' | 'mihomoConfig';
-  source: 'local' | 'remote';
-  url: string;
-  content: string;
-  ua: string;
-  mergeSources: string;
-  ignoreFailedRemote: boolean;
-  sourceType: string;
-  sourceName: string;
-  mode: string;
-  subInfoUrl: string;
-  process: { type: string; patch?: string }[];
-  displayName: string;
-  download: boolean;
-};
-
-const ID_PATTERN = /^[a-z0-9_-]{1,64}$/;
-
 const { t } = useI18n();
+const router = useRouter();
 const api = useCloudflareApi();
 const { showNotify } = useAppNotifyStore();
-const { subs, collections } = storeToRefs(useSubsStore());
+const listSearchStore = useListSearchStore();
+const methodStore = useMethodStore();
+const subsStore = useSubsStore();
+const { files } = storeToRefs(subsStore);
 
-const files = ref<FileItem[]>([]);
-const editorOpen = ref(false);
-const editingId = ref('');
-const saving = ref(false);
-const previewing = ref(false);
-const previewOutput = ref<string | null>(null);
-const fileLink = ref('');
-const yamlPatch = ref('');
-
-const emptyForm = () => ({
-  id: '',
-  displayName: '',
-  type: 'text' as 'text' | 'mihomoConfig',
-  source: 'local' as 'local' | 'remote',
-  url: '',
-  content: '',
-  ua: '',
-  mergeSources: '',
-  ignoreFailedRemote: false,
-  sourceType: 'none',
-  sourceName: '',
-  mode: '',
-  subInfoUrl: '',
-  download: false,
+const addFileBtnIsVisible = ref(false);
+const iconFailedSet = ref(new Set<string>());
+methodStore.registerMethod('addFile', () => {
+  addFileBtnIsVisible.value = true;
 });
 
-const form = reactive(emptyForm());
-
-const isNamedSourceType = computed(() => ['subscription', 'collection'].includes(form.sourceType));
-const sourceNameOptions = computed(() => form.sourceType === 'collection'
-  ? collections.value.map((item: any) => ({ id: item.name, label: item.displayName || item.name }))
-  : subs.value.map((item: any) => ({ id: item.name, label: item.displayName || item.name })));
-
-const loadFiles = async () => {
-  const response = await api.getFiles();
-  const data = (response?.data as any)?.data;
-  files.value = Array.isArray(data) ? data : [];
-};
-
-const resetEditor = () => {
-  Object.assign(form, emptyForm());
-  yamlPatch.value = '';
-  editingId.value = '';
-  previewOutput.value = null;
-  fileLink.value = '';
-};
-
-const openCreate = () => {
-  resetEditor();
-  editorOpen.value = true;
-};
-
-const openEdit = async (file: FileItem) => {
-  resetEditor();
-  editingId.value = file.id;
-  const response = await api.getFileOne(file.id);
-  const data = (response?.data as any)?.data || {};
-  Object.assign(form, {
-    id: data.id || '',
-    displayName: data.displayName || '',
-    type: data.type === 'mihomoConfig' ? 'mihomoConfig' : 'text',
-    source: data.source === 'remote' ? 'remote' : 'local',
-    url: data.url || '',
-    content: data.content || '',
-    ua: data.ua || '',
-    mergeSources: data.mergeSources || '',
-    ignoreFailedRemote: data.ignoreFailedRemote === true,
-    sourceType: data.sourceType || 'none',
-    sourceName: data.sourceName || '',
-    mode: data.mode || '',
-    subInfoUrl: data.subInfoUrl || '',
-    download: data.download === true,
+const filteredFiles = computed(() => {
+  const query = listSearchStore.normalizedQuery;
+  if (!query) return files.value;
+  return files.value.filter((file: any) => {
+    const haystack = [file.id, file.name, file.displayName, file.remark, ...(Array.isArray(file.tag) ? file.tag : [])]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(query);
   });
-  const patchRule = Array.isArray(data.process) ? data.process.find((rule: any) => rule?.type === 'yaml-patch') : undefined;
-  yamlPatch.value = String(patchRule?.patch || '');
-  editorOpen.value = true;
+});
+
+const sortFailed = ref(false);
+let dragData: typeof files.value | null = null;
+
+// 订阅 store 里 name 是资源 ID，displayName 是展示名
+const openEdit = (file: any) => {
+  router.push(`/edit/files/${encodeURIComponent(file.id)}`);
 };
 
-const closeEditor = () => {
-  editorOpen.value = false;
-  resetEditor();
-};
-
-const buildPayload = () => {
-  const payload: Record<string, unknown> = {
-    id: form.id,
-    name: form.displayName || form.id,
-    displayName: form.displayName,
-    type: form.type,
-    download: form.download,
-  };
-  if (form.type === 'text') {
-    payload.source = form.source;
-    payload.url = form.url;
-    payload.content = form.content;
-    payload.ua = form.ua;
-    payload.mergeSources = form.mergeSources;
-    payload.ignoreFailedRemote = form.ignoreFailedRemote;
-  } else {
-    payload.sourceType = form.sourceType;
-    if (form.sourceType === 'remote' || form.sourceType === 'local') {
-      payload.source = form.sourceType;
+const fileSourceText = (file: any) => {
+  if (file.type === 'mihomoConfig') {
+    if (['subscription', 'collection'].includes(file.sourceType)) {
+      const key = file.sourceType === 'collection' ? 'sourceTypeCollection' : 'sourceTypeSubscription';
+      return `${t(`filesPage.fields.${key}`)} · ${file.sourceName}`;
     }
-    payload.url = form.url;
-    payload.content = form.content;
-    payload.ua = form.ua;
-    payload.mode = form.mode;
-    payload.sourceName = form.sourceName;
-    payload.subInfoUrl = form.subInfoUrl;
-    payload.ignoreFailedRemote = form.ignoreFailedRemote;
+    if (file.sourceType === 'remote') {
+      return `${t('filesPage.fields.sourceTypeRemote')}${file.mode === 'proxy' ? ` · ${t('filesPage.fields.modeProxy')}` : ''}`;
+    }
+    if (file.sourceType === 'local') return t('filesPage.fields.sourceTypeLocal');
+    return t('filesPage.fields.sourceTypeNone');
   }
-  const patch = yamlPatch.value.trim();
-  if (form.type === 'mihomoConfig' && patch) {
-    payload.process = [{ type: 'yaml-patch', patch }];
+  if (file.source === 'remote') {
+    if (file.mergeSources === 'localFirst') return t('filesPage.fields.mergeLocalFirst');
+    if (file.mergeSources === 'remoteFirst') return t('filesPage.fields.mergeRemoteFirst');
+    return t('filesPage.fields.sourceRemote');
   }
-  return payload;
+  return t('filesPage.fields.sourceLocal');
 };
 
-const validateForm = () => {
-  if (!ID_PATTERN.test(form.id)) return t('filesPage.fields.idHint');
-  if (form.type === 'text' && form.source === 'remote' && !form.url.trim() && !form.content.trim()) {
-    return t('filesPage.fields.url');
-  }
-  if (form.type === 'mihomoConfig' && isNamedSourceType.value && !form.sourceName) {
-    return t('filesPage.fields.sourceName');
-  }
-  return '';
-};
-
-const saveFile = async () => {
-  const invalid = validateForm();
-  if (invalid) {
-    showNotify({ type: 'danger', title: invalid });
-    return;
-  }
-  saving.value = true;
+const onClickCopyLink = async (file: any) => {
   try {
-    const payload = buildPayload();
-    if (editingId.value) {
-      await api.editFile(editingId.value, payload);
-    } else {
-      await api.createFile(payload);
-    }
-    await loadFiles();
-    closeEditor();
-    showNotify({ type: 'success', title: t('filesPage.notify.saved') });
+    const response = await api.getFileLink(file.id);
+    const url = String((response?.data as any)?.data?.url || '');
+    await navigator.clipboard.writeText(url);
+    showNotify({ type: 'success', title: t('filesPage.notify.copied') });
   } catch (error) {
     notifyError(error);
-  } finally {
-    saving.value = false;
   }
 };
 
-const runPreview = async () => {
-  const invalid = validateForm();
-  if (invalid) {
-    showNotify({ type: 'danger', title: invalid });
-    return;
-  }
-  previewing.value = true;
-  try {
-    const response = await api.previewFile(buildPayload());
-    previewOutput.value = String((response?.data as any)?.data?.content || '');
-  } catch (error) {
-    notifyError(error);
-    showNotify({ type: 'danger', title: t('filesPage.notify.previewFailed', { e: error instanceof Error ? error.message : String(error) }) });
-  } finally {
-    previewing.value = false;
-  }
-};
-
-const removeFile = (file: FileItem) => {
+const onClickDelete = (file: any) => {
   Dialog({
     title: t('filesPage.delete'),
-    content: `${file.displayName || file.name} (${file.id})`,
+    content: t('filesPage.deleteContent', { name: file.displayName || file.name }),
     popClass: 'auto-dialog',
-    okText: t('myPage.btn.delete'),
-    cancelText: t('myPage.btn.cancel'),
+    okText: t('filesPage.delete'),
+    cancelText: t('filesPage.cancel'),
     closeOnClickOverlay: true,
-    onOk: () => run(async () => {
-      await api.deleteFile(file.id);
-      await loadFiles();
-      showNotify({ type: 'success', title: t('filesPage.notify.deleted') });
-    }),
+    onOk: async () => {
+      try {
+        await api.deleteFile(file.id);
+        showNotify({ type: 'success', title: t('filesPage.notify.deleted') });
+        await subsStore.fetchSubsData();
+      } catch (error) {
+        notifyError(error);
+      }
+    },
   });
 };
 
-const copyLink = async (file: FileItem) => run(async () => {
-  const response = await api.getFileLink(file.id);
-  const url = String((response?.data as any)?.data?.url || '');
-  await navigator.clipboard.writeText(url);
-  showNotify({ type: 'success', title: t('filesPage.notify.copied') });
-});
+const changeSort = async () => {
+  try {
+    const idList = files.value.map((item: any) => item.id);
+    const response = await request({
+      url: '/api/sort/files',
+      method: 'post',
+      data: idList,
+    });
+    if (response?.data?.status !== 'success') {
+      sortFailed.value = true;
+    }
+  } catch {
+    sortFailed.value = true;
+  }
+};
 
-const copyText = (value: string) => run(async () => {
-  await navigator.clipboard.writeText(value);
-  showNotify({ type: 'success', title: t('filesPage.notify.copied') });
-});
+const handleDragStart = () => {
+  dragData = JSON.parse(JSON.stringify(files.value));
+};
+
+const handleDragEnd = () => {
+  if (sortFailed.value && dragData) {
+    files.value = dragData;
+  }
+  dragData = null;
+  sortFailed.value = false;
+};
 
 // 请求错误已由 axios 拦截器提示，这里只提示其他异常
 const notifyError = (error: unknown) => {
   if (axios.isAxiosError(error)) return;
   showNotify({ type: 'danger', title: error instanceof Error ? error.message : String(error) });
 };
-const run = async (task: () => Promise<unknown>) => {
-  try {
-    await task();
-  } catch (error) {
-    notifyError(error);
-  }
-};
-
-onMounted(() => run(loadFiles));
 </script>
 
 <style lang="scss" scoped>
-.files-page { min-height: 100%; padding: var(--safe-area-side); display: flex; flex-direction: column; gap: 10px; }
-.file-card { padding: 16px; border-radius: var(--item-card-radios); background: var(--card-color); color: var(--second-text-color); }
-.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-h2 { margin: 0 0 4px; color: var(--primary-text-color); font-size: 16px; }
-p { color: var(--comment-text-color); font-size: 12px; line-height: 1.6; }
-.file-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 10px; }
-.field { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.field-wide { grid-column: 1 / -1; }
-.field select, .field input { width: 100%; }
-.field-label { color: var(--primary-text-color); font-size: 13px; }
-.field-hint { font-size: 12px; color: var(--comment-text-color); }
-select, input, textarea { box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; background: var(--background-color); color: var(--primary-text-color); }
-select, input { min-height: 38px; padding: 0 10px; }
-textarea { width: 100%; min-height: 140px; padding: 10px; resize: vertical; font-family: monospace; }
-textarea.compact { min-height: 80px; }
-.form-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
-.form-actions .nut-button { margin-right: 0; }
-.preview-output { margin-top: 10px; min-height: 120px; }
-.created-link { margin-top: 10px; padding: 12px; border: 1px solid var(--primary-color); border-radius: 10px; background: var(--background-color); }
-.created-link-head { margin-bottom: 8px; }
-.created-link-head strong { color: var(--primary-text-color); font-size: 14px; }
-.created-link-body { display: flex; align-items: center; gap: 10px; }
-.created-link-body code { flex: 1; min-width: 0; color: var(--primary-text-color); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
-.created-link-body .nut-button { flex-shrink: 0; margin-right: 0; }
-.created-link-body svg { margin-right: 4px; }
-.list-item { min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--divider-color); }
-.list-item-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.list-item strong { color: var(--primary-text-color); font-size: 13px; overflow-wrap: anywhere; }
-.list-item small, .empty { color: var(--comment-text-color); }
-.badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: 1px; color: var(--primary-color); border: 1px solid var(--primary-color); }
-.actions { display: flex; gap: 8px; }
-@media (max-width: 520px) {
-  .file-form { grid-template-columns: minmax(0, 1fr); }
-  .created-link-body { flex-direction: column; align-items: stretch; }
-  .list-item { align-items: flex-start; flex-direction: column; padding: 10px 0; }
+.files-list-wrapper {
+  width: 100%;
+  padding-bottom: 8px;
+}
+
+.files-list-content {
+  width: calc(100% - 1.5rem);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.search-empty {
+  margin: 24px auto 0;
+  text-align: center;
+  color: var(--comment-text-color);
+  font-size: 13px;
+}
+
+.list-title {
+  -webkit-user-select: none;
+  user-select: none;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  cursor: pointer;
+  padding-left: 8px;
+  font-weight: bold;
+  .list-title-text {
+    margin-right: 6px;
+  }
+}
+
+.title-wrappers {
+  margin-top: 0;
+  padding-top: 0;
+  color: var(--comment-text-color);
+}
+
+.draggable-item {
+  margin-top: 12px;
+  margin-bottom: 12px;
+  border-radius: var(--item-card-radios);
+  overflow: hidden;
+}
+
+.chosensub {
+  box-shadow: 0 0 10px var(--primary-color);
+  border-radius: var(--item-card-radios);
+  overflow: hidden;
+}
+
+.file-item-wrapper {
+  line-height: 1.4;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 16px;
+  border-radius: var(--item-card-radios);
+  display: flex;
+  min-width: 0;
+  background: var(--card-color);
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+
+  .file-img-wrappers {
+    flex-shrink: 0;
+    margin-right: 15px;
+    display: flex;
+    align-items: center;
+
+    .file-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, var(--primary-color) 12%, var(--background-color));
+
+      .card-icon {
+        width: 30px;
+        height: 30px;
+      }
+
+      .card-icon-img {
+        width: 34px;
+        height: 34px;
+        object-fit: contain;
+      }
+    }
+  }
+
+  > .file-item-content {
+    z-index: 1;
+    flex: 1;
+    min-width: 0;
+    line-height: 1.6;
+    display: flex;
+    flex-direction: column;
+
+    .file-item-title-wrapper {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 2px;
+
+      .file-item-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        white-space: nowrap;
+        overflow: hidden;
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--primary-text-color);
+        vertical-align: middle;
+      }
+      .file-item-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .file-item-menu {
+        position: relative;
+        top: 0;
+        padding: 4px 0;
+        border-radius: var(--item-card-radios);
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
+      }
+      .compare-sub-link,
+      .copy-sub-link,
+      .refresh-sub-flow {
+        background-color: transparent;
+        border: none;
+        padding: 0 8px;
+        cursor: pointer;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        svg {
+          width: 16px;
+          height: 16px;
+          color: var(--comment-text-color);
+        }
+      }
+
+      button {
+        white-space: nowrap;
+      }
+
+      div {
+        display: flex;
+        align-items: center;
+      }
+    }
+
+    .file-item-tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+
+      .file-item-tag {
+        font-size: 11px;
+        line-height: 1;
+        padding: 4px 8px;
+        border-radius: 6px;
+        color: var(--primary-color);
+        background: color-mix(in srgb, var(--primary-color) 10%, var(--background-color));
+      }
+    }
+
+    .file-item-detail {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      line-clamp: 3;
+      word-wrap: break-word;
+      word-break: break-all;
+      overflow: hidden;
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--comment-text-color);
+
+      span {
+        display: block;
+        line-height: 1.8;
+      }
+    }
+  }
+}
+
+.onboarding-card {
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--primary-color) 24%, var(--divider-color));
+  border-radius: var(--item-card-radios);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary-color) 8%, var(--card-color)), var(--card-color));
+  color: var(--second-text-color);
+
+  h3 {
+    margin: 4px 0 6px;
+    color: var(--primary-text-color);
+    font-size: 18px;
+  }
+
+  p {
+    margin: 0;
+    color: var(--comment-text-color);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+}
+
+.onboarding-empty {
+  width: min(calc(100% - 32px), 560px);
+  margin: 24px auto 0;
+  padding: 24px;
+  text-align: center;
+}
+
+.onboarding-kicker {
+  color: var(--primary-color);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.onboarding-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 14px;
+
+  a:not(.onboarding-action) {
+    color: var(--primary-color);
+    font-size: 13px;
+  }
+}
+
+.onboarding-action {
+  display: inline-flex;
+}
+
+.add-file-popup {
+  background-color: var(--popup-color);
+  .title-btn {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .add-file-panel-title {
+    width: auto;
+    text-align: center;
+    font-size: 16px;
+    color: var(--second-text-color);
+  }
+
+  .add-file-panel-list {
+    padding: 16px 0;
+    font-size: 16px;
+    font-weight: bold;
+    display: flex;
+    width: 100%;
+    color: var(--second-text-color);
+
+    > li {
+      width: 50%;
+      display: flex;
+      justify-content: center;
+
+      .router-link {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+
+        > svg {
+          width: 44px;
+          height: 44px;
+          color: var(--primary-color);
+          margin-bottom: 12px;
+        }
+      }
+    }
+  }
 }
 </style>

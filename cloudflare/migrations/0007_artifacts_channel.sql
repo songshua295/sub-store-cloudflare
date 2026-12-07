@@ -1,0 +1,1 @@
+ALTER TABLE artifacts ADD COLUMN channel TEXT NOT NULL DEFAULT 'gist';

@@ -27,18 +27,34 @@
           @keydown.enter="router.push('/files')"
         >
           <div class="icon-container">
-            <font-awesome-icon class="menu-icon" icon="fa-solid fa-folder-open" />
+            <svg-icon name="file" class="menu-icon" />
           </div>
           <span class="label" v-show="isExpanded">{{ $t('tabBar.files') }}</span>
         </div>
 
-        <div 
-          class="menu-item" 
-          :class="{ active: activeTab === 2 }" 
+        <div
+          class="menu-item"
+          :class="{ active: activeTab === 2 }"
+          role="button"
+          tabindex="0"
+          :aria-label="$t('tabBar.sync')"
+          :aria-current="activeTab === 2 ? 'page' : undefined"
+          @click="router.push('/sync')"
+          @keydown.enter="router.push('/sync')"
+        >
+          <div class="icon-container">
+            <font-awesome-icon class="menu-icon" icon="fa-solid fa-cloud-arrow-up" />
+          </div>
+          <span class="label" v-show="isExpanded">{{ $t('tabBar.sync') }}</span>
+        </div>
+
+        <div
+          class="menu-item"
+          :class="{ active: activeTab === 3 }"
           role="button"
           tabindex="0"
           :aria-label="$t('tabBar.tools')"
-          :aria-current="activeTab === 2 ? 'page' : undefined"
+          :aria-current="activeTab === 3 ? 'page' : undefined"
           @click="router.push('/tools')"
           @keydown.enter="router.push('/tools')"
         >
@@ -50,11 +66,11 @@
 
         <div
           class="menu-item"
-          :class="{ active: activeTab === 3 }"
+          :class="{ active: activeTab === 4 }"
           role="button"
           tabindex="0"
           :aria-label="$t('tabBar.my')"
-          :aria-current="activeTab === 2 ? 'page' : undefined"
+          :aria-current="activeTab === 4 ? 'page' : undefined"
           @click="router.push('/my')"
           @keydown.enter="router.push('/my')"
         >
@@ -78,7 +94,7 @@ import { useWindowSize } from '@vueuse/core';
 
 const route = useRoute();
 const router = useRouter();
-const routeList = ['/subs', '/files', '/tools', '/my'];
+const routeList = ['/subs', '/files', '/sync', '/tools', '/my'];
 const activeTab = ref(routeList.indexOf(route.path));
 
 watch(
@@ -88,8 +104,9 @@ watch(
     if (matchedIndex === -1) {
       if (newPath.includes('/subs')) matchedIndex = 0;
       else if (newPath.includes('/files')) matchedIndex = 1;
-      else if (newPath.includes('/tools')) matchedIndex = 2;
-      else if (newPath.includes('/my')) matchedIndex = 3;
+      else if (newPath.includes('/sync')) matchedIndex = 2;
+      else if (newPath.includes('/tools')) matchedIndex = 3;
+      else if (newPath.includes('/my')) matchedIndex = 4;
     }
     if (matchedIndex !== -1) {
       activeTab.value = matchedIndex;

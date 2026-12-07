@@ -151,6 +151,21 @@ const currentTitle = computed(() => {
     return t(`navBar.pagesTitle.${titleKey}`);
   }
 
+  if (route.meta.title === "fileEditor") {
+    const isCreate = route.params.id === "UNTITLED";
+    return t(`navBar.pagesTitle.${isCreate ? "fileCreate" : "fileEdit"}`);
+  }
+
+  if (route.meta.title === "syncEditor") {
+    const isCreate = route.params.id === "UNTITLED";
+    return t(`navBar.pagesTitle.${isCreate ? "syncCreate" : "syncEdit"}`);
+  }
+
+  if (route.meta.title === "platformEditor") {
+    const isCreate = route.params.id === "UNTITLED";
+    return t(`navBar.pagesTitle.${isCreate ? "platformCreate" : "platformEdit"}`);
+  }
+
   const metaTitle = route.meta.title;
   return metaTitle ? t(`navBar.pagesTitle.${metaTitle}`) : undefined;
 });
@@ -158,7 +173,7 @@ const showRefreshButton = computed(() => {
   return !isNeedBack.value && !appearanceSetting.value.showFloatingRefreshButton;
 });
 const showAddButton = computed(() => {
-  return ["/subs"].includes(route.path)
+  return ["/subs", "/files", "/sync"].includes(route.path)
     && !appearanceSetting.value.showFloatingAddButton;
 });
 const showSearchButton = computed(() => {
@@ -234,6 +249,8 @@ const add = (route: any) => {
   const routePath = route.path;
   const addMethodMap = {
     "/subs": "addSub",
+    "/files": "addFile",
+    "/sync": "addSync",
   };
   methodStore.invokeMethod(addMethodMap[routePath], {});
 };
