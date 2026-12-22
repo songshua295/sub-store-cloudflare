@@ -1,6 +1,6 @@
 {
   "$schema": "./cloudflare/node_modules/wrangler/config-schema.json",
-  "name": "sub-store",
+  "name": "sub-store-cloudflare",
   "main": "cloudflare/src/index.ts",
   "workers_dev": true,
   "compatibility_date": "2026-07-08",
