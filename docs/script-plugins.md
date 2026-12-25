@@ -6,8 +6,9 @@ Sub-Store Cloudflare 支持随 Worker 一起编译的 JavaScript Filter / Operat
 
 ## 内置脚本
 
-当前内置两个经过 Cloudflare 免费版发布检查的脚本：
+当前内置三个经过 Cloudflare 免费版发布检查的脚本：
 
+- `prefix-by-sub-name`：把来源订阅名加到节点名上（默认作为前缀，可改为后缀、可防重复）。节点上的 `_subName` / `_subDisplayName` 由后端在构建时写入，输出前会被移除。
 - `tls-fingerprint`：为所有节点设置 `tls-fingerprint`。
 - `name-regex-filter`：按节点名正则保留或排除节点。
 

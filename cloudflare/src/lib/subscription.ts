@@ -8,7 +8,7 @@ import {
   MAX_REMOTE_SOURCE_URLS,
 } from "./limits";
 import { readResponseText, utf8ByteLength } from "./read";
-import { applyScriptAction, isIPv4, isIPv6, validateScriptActions } from "./scripts";
+import { applyCustomScriptAction, applyScriptAction, isIPv4, isIPv6, validateScriptActions } from "./scripts";
 import {
   decodeQxAlpn,
   encodeQxAlpn,
@@ -112,11 +112,11 @@ export async function previewSubscription(options: Pick<BuildOptions, "source" |
   });
   const budget = createSubrequestBudget(options.settings);
   const originalLists = await runWithConcurrency(
-    sources.map((sub) => async () => parseProxies(await loadSubscriptionRaw(sub, options.settings, options.requestUserAgent, { budget }))),
+    sources.map((sub) => async () => attachSourceName(parseProxies(await loadSubscriptionRaw(sub, options.settings, options.requestUserAgent, { budget })), sub)),
     getRequestConcurrency(options.settings),
     getRequestConcurrencyWait(options.settings),
   );
-  const original = addPreviewIds(originalLists.flat());
+  const original = addPreviewIds(withoutSourceName(originalLists.flat()));
   const processedLists = await runWithConcurrency(
     originalLists.map((nodes, index) => async () => applyFilters(nodes, getFilters(sources[index]), options.settings, {
       targetPlatform: "json",
@@ -126,11 +126,11 @@ export async function previewSubscription(options: Pick<BuildOptions, "source" |
     getRequestConcurrency(options.settings),
     getRequestConcurrencyWait(options.settings),
   );
-  const processed = addPreviewIds(ensureUniqueProxyNames(await applyFilters(processedLists.flat(), getFilters(options.collection), options.settings, {
+  const processed = addPreviewIds(withoutSourceName(ensureUniqueProxyNames(await applyFilters(processedLists.flat(), getFilters(options.collection), options.settings, {
     targetPlatform: "json",
     collectionId: options.collection?.id,
     budget,
-  })));
+  }))));
 
   return { original, processed };
 }
@@ -206,7 +206,7 @@ async function loadProxyNodes(options: InternalBuildOptions) {
   if (sources.length === 0) return [];
 
   const tasks = sources.map((sub) => async () => applyFilters(
-    parseProxies(await loadSubscriptionRaw(sub, options.settings, options.requestUserAgent, options)),
+    attachSourceName(parseProxies(await loadSubscriptionRaw(sub, options.settings, options.requestUserAgent, options)), sub),
     getFilters(sub),
     options.settings,
     { targetPlatform: options.target, sourceId: sub.id, budget: options.budget },
@@ -225,6 +225,26 @@ async function loadProxyNodes(options: InternalBuildOptions) {
     collectionId: options.collection?.id,
     budget: options.budget,
   }));
+}
+
+/**
+ * 给节点打上来源订阅名（与上游 Sub-Store 的 _subName / _subDisplayName 对齐），
+ * 脚本可以据此加前缀。内部字段会在输出前被移除，不会写进订阅内容。
+ */
+function attachSourceName(proxies: ProxyNode[], source: SubscriptionSource) {
+  for (const proxy of proxies) {
+    proxy._subName = source.name;
+    proxy._subDisplayName = source.name;
+  }
+  return proxies;
+}
+
+function withoutSourceName(proxies: ProxyNode[]) {
+  return proxies.map((proxy) => {
+    if (proxy._subName === undefined && proxy._subDisplayName === undefined) return proxy;
+    const { _subName: _name, _subDisplayName: _displayName, ...rest } = proxy;
+    return rest;
+  });
 }
 
 function getSources(options: BuildOptions) {
@@ -1537,6 +1557,10 @@ async function applyFilters(
       sourceId: scriptContext.sourceId,
       collectionId: scriptContext.collectionId,
     });
+    else if (filter.type === "custom-script") current = applyCustomScriptAction(current, filter, scriptContext.targetPlatform, {
+      sourceId: scriptContext.sourceId,
+      collectionId: scriptContext.collectionId,
+    });
   }
   return current;
 }
@@ -2276,22 +2300,23 @@ function toSurfboardProxyLine(proxy: ProxyNode) {
 }
 
 function renderTarget(proxies: ProxyNode[], target: SubscriptionTarget, requestUrl: URL, template?: RoutingTemplateConfig) {
-  if (proxies.length === 0) throw new Error(`No supported nodes for ${target} output`);
+  const renderable = withoutSourceName(proxies);
+  if (renderable.length === 0) throw new Error(`No supported nodes for ${target} output`);
   switch (target) {
-    case "surge": return renderSurgeProxies(proxies);
-    case "surge-mac": return renderSurgeMacProxies(proxies);
-    case "surfboard": return renderSurfboardProxies(proxies);
-    case "loon": return renderLoonProxies(proxies);
-    case "egern": return renderEgernYaml(proxies);
-    case "qx": return renderQxProxies(proxies);
-    case "sing-box": return renderSingBoxJson(proxies);
-    case "v2ray": return base64Utf8(renderProxyUris(proxies));
+    case "surge": return renderSurgeProxies(renderable);
+    case "surge-mac": return renderSurgeMacProxies(renderable);
+    case "surfboard": return renderSurfboardProxies(renderable);
+    case "loon": return renderLoonProxies(renderable);
+    case "egern": return renderEgernYaml(renderable);
+    case "qx": return renderQxProxies(renderable);
+    case "sing-box": return renderSingBoxJson(renderable);
+    case "v2ray": return base64Utf8(renderProxyUris(renderable));
     case "uri":
-    case "shadowrocket": return renderProxyUris(proxies);
+    case "shadowrocket": return renderProxyUris(renderable);
     case "json":
       return JSON.stringify(
         {
-          proxies: proxies.map((proxy) => {
+          proxies: renderable.map((proxy) => {
             const { _mihomo_xhttp_download: _internal, ...rest } = proxy;
             return rest;
           }),
@@ -2301,7 +2326,7 @@ function renderTarget(proxies: ProxyNode[], target: SubscriptionTarget, requestU
       );
     case "mihomo":
     case "stash":
-    default: return renderMihomoYaml(proxies, requestUrl, template);
+    default: return renderMihomoYaml(renderable, requestUrl, template);
   }
 }
 

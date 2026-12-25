@@ -573,6 +573,7 @@ import draggable from "vuedraggable";
 import CompareTable from "@/views/CompareTable.vue";
 import ActionBlock from "@/views/editor/ActionBlock.vue";
 import ScriptAction from "@/views/editor/components/ScriptAction.vue";
+import CustomScript from "@/views/editor/components/CustomScript.vue";
 import CommonBlock from "@/views/editor/CommonBlock.vue";
 import ActionRadio from "@/views/editor/components/ActionRadio.vue";
 import FilterSelect from "@/views/editor/components/FilterSelect.vue";
@@ -1028,6 +1029,9 @@ watchEffect(() => {
           case "Script Filter":
           case "Script Operator":
             action.component = shallowRef(ScriptAction);
+            break;
+          case "Custom Script":
+            action.component = shallowRef(CustomScript);
             break;
           default:
             break;

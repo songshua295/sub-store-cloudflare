@@ -336,6 +336,7 @@ const supportedActionTypes = [
   'Sort Operator',
   'Script Filter',
   'Script Operator',
+  'Custom Script',
 ];
 const items = types
   .filter(type => supportedActionTypes.includes(type) && type !== 'Script Filter' && type !== 'Script Operator')
@@ -409,6 +410,10 @@ const toggleElementCollapsed = (id) => {
   }
 };
 const onButtonClick = (item) => {
+  if (item.value === 'Custom Script' && form.process.filter(process => process.type === 'Custom Script').length >= 2) {
+    Toast.text(t('editorPage.subConfig.actions.customScript.limit'));
+    return;
+  }
   if ((item.value === 'Script Filter' || item.value === 'Script Operator') && form.process.filter(process => process.type === 'Script Filter' || process.type === 'Script Operator').length >= 2) {
     Toast.text(t('editorPage.subConfig.actions.script.limit'));
     return;

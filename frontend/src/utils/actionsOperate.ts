@@ -5,6 +5,7 @@ import Regex from '@/views/editor/components/Regex.vue';
 import HandleDuplicate from '@/views/editor/components/HandleDuplicate.vue';
 import Sort from '@/views/editor/components/Sort.vue';
 import ScriptAction from '@/views/editor/components/ScriptAction.vue';
+import CustomScript from '@/views/editor/components/CustomScript.vue';
 
 export const addItem = (
   form,
@@ -88,6 +89,15 @@ export const addItem = (
         id,
         type,
         args: args ?? { scriptId: '', scriptKind: type === 'Script Filter' ? 'filter' : 'operator', arguments: {} },
+        customName,
+      });
+      break;
+    case 'Custom Script':
+      obj.component = shallowRef(CustomScript);
+      form.process.push({
+        id,
+        type,
+        args: args ?? { scriptKind: 'operator', code: '' },
         customName,
       });
       break;

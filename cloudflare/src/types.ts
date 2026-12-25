@@ -30,6 +30,7 @@ export type FilterRule = {
   concurrency?: number | string;
   scriptId?: string;
   scriptKind?: "filter" | "operator";
+  code?: string;
   arguments?: Record<string, unknown>;
   [key: string]: unknown;
 };

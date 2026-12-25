@@ -87,6 +87,11 @@
               class="sub-item-error-hint"
               :title="flowErrorHint"
             >{{ flowErrorHint }}</span>
+            <span
+              v-if="disableStatus"
+              class="sub-item-disable-chip"
+              :title="disableStatus.tip"
+            >{{ disableStatus.label }}</span>
           </h3>
 
           <div
@@ -210,7 +215,7 @@
           </p>
         </template>
 
-        <!-- 详细信息：订阅链接、停用日期与停用操作（左上角开关控制） -->
+        <!-- 详细信息：订阅链接与停用日期（左上角开关控制），停用操作在「更多操作」里 -->
         <div
           v-if="showDetails && type === 'sub' && !selectionMode"
           class="sub-item-details"
@@ -226,49 +231,6 @@
               {{ disableUntilText.text }}
             </span>
           </p>
-          <div class="detail-actions">
-            <button
-              type="button"
-              class="detail-btn tone-focus"
-              :disabled="disablePending || props.sub.enabled === false"
-              @click="disableNow"
-            >
-              {{ t('subPage.details.disableNow') }}
-            </button>
-            <button
-              type="button"
-              class="detail-btn tone-focus"
-              :disabled="disablePending"
-              @click="toggleDatePicker"
-            >
-              {{ t('subPage.details.disableAt') }}
-            </button>
-            <button
-              v-if="isSubDisabled"
-              type="button"
-              class="detail-btn tone-focus"
-              :disabled="disablePending"
-              @click="cancelDisable"
-            >
-              {{ t('subPage.details.cancelDisable') }}
-            </button>
-          </div>
-          <div v-if="datePickerVisible" class="detail-date-row">
-            <input
-              v-model="disableDateInput"
-              class="detail-date-input tone-focus"
-              type="date"
-              :min="minDisableDate"
-            />
-            <button
-              type="button"
-              class="detail-btn is-primary tone-focus"
-              :disabled="disablePending"
-              @click="confirmDisableDate"
-            >
-              {{ t('subPage.details.confirm') }}
-            </button>
-          </div>
         </div>
       </div>
     </div>
@@ -410,7 +372,7 @@ import { useClipboard, useEventListener } from "@vueuse/core";
 import axios from "axios";
 import dayjs from "dayjs";
 import { storeToRefs } from "pinia";
-import { computed, nextTick, onBeforeUnmount, ref, toRaw } from "vue";
+import { computed, h, nextTick, onBeforeUnmount, ref, toRaw } from "vue";
 import useV3Clipboard from "vue-clipboard3";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -513,8 +475,6 @@ const flowErrorHint = computed(() => {
 
 // 详细信息里的停用状态与停用操作
 const disablePending = ref(false);
-const datePickerVisible = ref(false);
-const disableDateInput = ref("");
 const minDisableDate = computed(() => dayjs().add(1, "day").format("YYYY-MM-DD"));
 
 const isSubDisabled = computed(() => {
@@ -522,6 +482,24 @@ const isSubDisabled = computed(() => {
   if (props.sub.enabled === false) return true;
   const until = Number(props.sub.disabledUntil);
   return Number.isFinite(until) && until > 0 && until <= Date.now();
+});
+
+// 标题旁常显的停用状态：已停用 / 某个未来日期停用
+const disableStatus = computed(() => {
+  if (props.type !== "sub" || !props.sub) return null;
+  if (props.sub.enabled === false) {
+    return { label: t("subPage.status.disabled"), tip: t("subPage.status.disabledTip") };
+  }
+  const until = Number(props.sub.disabledUntil);
+  if (!Number.isFinite(until) || until <= 0) return null;
+  if (until <= Date.now()) {
+    return { label: t("subPage.status.disabled"), tip: t("subPage.status.disabledTip") };
+  }
+  const date = dayjs(until).format("YYYY-MM-DD");
+  return {
+    label: t("subPage.status.disableAt", { date }),
+    tip: t("subPage.status.disableAtTip", { date }),
+  };
 });
 
 const disableUntilText = computed(() => {
@@ -545,7 +523,6 @@ const applyDisable = async (mode: "now" | "date" | "cancel", until?: number) => 
   try {
     await cloudflareApi.setSourceDisabled(name, until ? { mode, until } : { mode });
     await subsStore.updateOneData("subs", name);
-    datePickerVisible.value = false;
     showNotify({ title: t("subPage.details.succeed") });
   } catch (e) {
     console.error(e);
@@ -557,22 +534,37 @@ const applyDisable = async (mode: "now" | "date" | "cancel", until?: number) => 
 const disableNow = () => applyDisable("now");
 const cancelDisable = () => applyDisable("cancel");
 
-const toggleDatePicker = () => {
-  datePickerVisible.value = !datePickerVisible.value;
-  if (datePickerVisible.value && !disableDateInput.value) {
-    disableDateInput.value = minDisableDate.value;
-  }
-};
-
-const confirmDisableDate = () => {
-  const until = disableDateInput.value
-    ? dayjs(disableDateInput.value).startOf("day").valueOf()
-    : Number.NaN;
-  if (!Number.isFinite(until) || until <= Date.now()) {
-    showNotify({ type: "danger", title: t("subPage.details.dateInvalid") });
-    return;
-  }
-  applyDisable("date", until);
+// 「更多操作」里的指定日期停用：弹窗输入日期
+const openDisableDateDialog = () => {
+  if (disablePending.value) return;
+  let value = minDisableDate.value;
+  Dialog({
+    title: t("subPage.details.disableAt"),
+    content: h("div", { style: "padding: 4px 0" }, [
+      h("input", {
+        type: "date",
+        min: minDisableDate.value,
+        value,
+        style:
+          "width: 100%; padding: 8px 10px; border: 1px solid var(--tone-border, #dcdfe6); border-radius: 8px; font-size: 14px; background: var(--tone-bg-surface, #fff); color: var(--tone-ink, #1f2329);",
+        onInput: (event: Event) => {
+          value = (event.target as HTMLInputElement).value;
+        },
+      }),
+    ]),
+    cancelText: t("subPage.details.cancel"),
+    okText: t("subPage.details.confirm"),
+    closeOnPopstate: true,
+    lockScroll: false,
+    onOk: () => {
+      const until = value ? dayjs(value).startOf("day").valueOf() : Number.NaN;
+      if (!Number.isFinite(until) || until <= Date.now()) {
+        showNotify({ type: "danger", title: t("subPage.details.dateInvalid") });
+        return;
+      }
+      applyDisable("date", until);
+    },
+  });
 };
 
 const defaultTypeIcon = computed(() => {
@@ -1080,6 +1072,44 @@ const moreMenuActions = computed(() => {
         onClickRefresh();
       },
     });
+
+    // 停用相关操作：立即停用 / 指定日期停用 / 取消停用
+    const disabledByFlag = props.sub?.enabled === false;
+    const until = Number(props.sub?.disabledUntil);
+    const hasDisableDate = Number.isFinite(until) && until > 0;
+    if (!disabledByFlag) {
+      actions.push(
+        {
+          key: "disableNow",
+          icon: "fa-solid fa-circle-pause",
+          label: t("subPage.details.disableNow"),
+          handler: () => {
+            closeMoreMenu(false);
+            disableNow();
+          },
+        },
+        {
+          key: "disableAt",
+          icon: "fa-solid fa-calendar-days",
+          label: t("subPage.details.disableAt"),
+          handler: () => {
+            closeMoreMenu(false);
+            openDisableDateDialog();
+          },
+        },
+      );
+    }
+    if (isSubDisabled.value || hasDisableDate) {
+      actions.push({
+        key: "cancelDisable",
+        icon: "fa-solid fa-circle-play",
+        label: t("subPage.details.cancelDisable"),
+        handler: () => {
+          closeMoreMenu(false);
+          cancelDisable();
+        },
+      });
+    }
   }
 
   actions.push(
@@ -1677,6 +1707,19 @@ const refreshSubFlowsIfNeeded = async (force = false) => {
   white-space: nowrap;
 }
 
+// 停用状态：标题旁常显（已停用 / 未来停用日期）
+.sub-item-disable-chip {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: var(--tone-radius-sm);
+  border: 1px solid var(--tone-border);
+  background: var(--tone-bg-subtle);
+  color: var(--tone-ink-secondary);
+  font-size: var(--tone-text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 // 详细信息面板：订阅链接、停用日期与停用操作
 .sub-item-details {
   margin-top: 8px;
@@ -1709,57 +1752,6 @@ const refreshSubFlowsIfNeeded = async (force = false) => {
     &.is-danger {
       color: var(--tone-danger-ink, var(--tone-danger));
     }
-  }
-
-  .detail-actions,
-  .detail-date-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-  }
-
-  .detail-btn {
-    padding: 4px 10px;
-    border-radius: var(--tone-radius-pill);
-    border: 1px solid var(--tone-border);
-    background: var(--tone-bg-surface);
-    color: var(--tone-ink-secondary);
-    font-size: var(--tone-text-xs);
-    cursor: pointer;
-    transition: background-color var(--tone-dur-control) var(--tone-ease-out),
-      border-color var(--tone-dur-control) var(--tone-ease-out),
-      color var(--tone-dur-control) var(--tone-ease-out);
-
-    &:hover:not(:disabled) {
-      background: var(--tone-bg-subtle);
-      border-color: var(--tone-border-control);
-      color: var(--tone-ink);
-    }
-
-    &:focus-visible {
-      outline: none;
-      box-shadow: var(--tone-shadow-focus);
-    }
-
-    &:disabled {
-      opacity: 0.5;
-      cursor: default;
-    }
-
-    &.is-primary {
-      border-color: var(--tone-primary);
-      color: var(--tone-primary);
-    }
-  }
-
-  .detail-date-input {
-    padding: 4px 8px;
-    border-radius: var(--tone-radius-sm);
-    border: 1px solid var(--tone-border);
-    background: var(--tone-bg-surface);
-    color: var(--tone-ink);
-    font-size: var(--tone-text-xs);
   }
 }
 </style>

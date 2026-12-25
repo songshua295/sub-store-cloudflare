@@ -26,6 +26,7 @@ const SOURCE_ACTION_TYPES = new Set([
   'Sort Operator',
   'Script Filter',
   'Script Operator',
+  'Custom Script',
 ]);
 const SUPPORTED_RESOLVE_PROVIDERS = new Set(['Google', 'Cloudflare', 'Ali', 'Tencent', 'Custom']);
 
@@ -173,6 +174,17 @@ const toApiFilters = (process: unknown) => {
         type: 'script',
         scriptId,
         scriptKind: item.type === 'Script Filter' ? 'filter' : 'operator',
+        arguments: item.args?.arguments && typeof item.args.arguments === 'object' ? item.args.arguments : {},
+      }];
+    }
+
+    if (item.type === 'Custom Script') {
+      const code = String(item.args?.code || '');
+      if (!code.trim()) return [];
+      return [{
+        type: 'custom-script',
+        scriptKind: item.args?.scriptKind === 'filter' ? 'filter' : 'operator',
+        code,
         arguments: item.args?.arguments && typeof item.args.arguments === 'object' ? item.args.arguments : {},
       }];
     }
@@ -407,6 +419,17 @@ const fromApiFilters = (filters: unknown): UiProcess[] => {
           args: {
             scriptId: String(filter.scriptId || ''),
             scriptKind: filter.scriptKind === 'filter' ? 'filter' : 'operator',
+            arguments: filter.arguments && typeof filter.arguments === 'object' ? cloneJson(filter.arguments) : {},
+          },
+        });
+      }
+      if (filter.type === 'custom-script') {
+        output.push({
+          id: newUiId(),
+          type: 'Custom Script',
+          args: {
+            scriptKind: filter.scriptKind === 'filter' ? 'filter' : 'operator',
+            code: String(filter.code || ''),
             arguments: filter.arguments && typeof filter.arguments === 'object' ? cloneJson(filter.arguments) : {},
           },
         });

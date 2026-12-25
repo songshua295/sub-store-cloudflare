@@ -247,6 +247,12 @@ export default {
       fetchFailed: "Fetch failed"
     },
     disabledGroup: "Disabled",
+    status: {
+      disabled: "Disabled",
+      disabledTip: "This subscription is disabled and will not produce nodes",
+      disableAt: "Disabled on {date}",
+      disableAtTip: "Will be disabled on {date}"
+    },
     details: {
       url: "Subscription URL",
       disableUntil: "Disable date",
@@ -256,6 +262,7 @@ export default {
       disableAt: "Disable on date",
       cancelDisable: "Cancel disable",
       confirm: "Confirm",
+      cancel: "Cancel",
       dateInvalid: "Pick a date after today",
       succeed: "Disable state updated"
     },
@@ -565,6 +572,14 @@ export default {
           personal: "Personal build-time script",
           unavailable: "This script is not available in the deployed Worker. Redeploy a Worker that includes it.",
           limit: "A source or collection can use at most two script actions"
+        },
+        customScript: {
+          tip: "Write custom JavaScript here. Cloudflare Workers forbid eval at request time, so the script runs in a built-in restricted interpreter (common syntax, array/string methods, regex, Math/JSON).",
+          operator: "Node operator",
+          filter: "Node filter",
+          operatorPlaceholder: "function operator(proxies) {\n  return proxies.map((proxy) => {\n    proxy.name = proxy.name.trim();\n    return proxy;\n  });\n}",
+          filterPlaceholder: "function filter(proxies) {\n  return proxies.map((proxy) => !proxy.name.includes(\"expired\"));\n}",
+          limit: "A source or collection can use at most two custom scripts"
         }
       },
       nodeActions: {
@@ -795,6 +810,11 @@ export default {
           label: "Build-time Script Operator",
           tipsTitle: "Script Operator",
           tipsDes: "Runs a node transformer already bundled with the Worker. Built-ins are Free-verified; personal scripts require redeployment."
+        },
+        "Custom Script": {
+          label: "Script Action",
+          tipsTitle: "Script Action",
+          tipsDes: "Write JavaScript to transform or filter nodes. Cloudflare Workers forbid eval at request time, so the script runs in a restricted interpreter with whitelisted built-ins."
         }
       },
       sourceNamePicker: {

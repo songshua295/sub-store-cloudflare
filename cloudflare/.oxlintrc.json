@@ -36,7 +36,9 @@
           "_pqv",
           "_userkey",
           "_surge_client_fingerprint",
-          "_mihomo_xhttp_download"
+          "_mihomo_xhttp_download",
+          "_subName",
+          "_subDisplayName"
         ]
       }
     ]

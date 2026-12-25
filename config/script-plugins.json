@@ -1,6 +1,43 @@
 {
   "scripts": [
     {
+      "id": "prefix-by-sub-name",
+      "name": "Prefix by Subscription",
+      "nameZh": "订阅名前缀",
+      "description": "Add the source subscription name to every node name (prefix by default).",
+      "descriptionZh": "把来源订阅名加到节点名上（默认作为前缀）。",
+      "kind": "operator",
+      "compatibility": "free",
+      "entry": "script-plugins/prefix-by-sub-name.js",
+      "parameters": [
+        {
+          "key": "separator",
+          "label": "Separator",
+          "labelZh": "分隔符",
+          "type": "string",
+          "required": false,
+          "default": "-",
+          "placeholder": "-"
+        },
+        {
+          "key": "suffix",
+          "label": "Append to node name",
+          "labelZh": "添加到名称末尾",
+          "type": "boolean",
+          "required": false,
+          "default": false
+        },
+        {
+          "key": "dedupe",
+          "label": "Skip names that already contain it",
+          "labelZh": "已包含时跳过",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
       "id": "tls-fingerprint",
       "name": "TLS Fingerprint",
       "nameZh": "TLS 指纹",

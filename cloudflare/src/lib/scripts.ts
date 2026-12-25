@@ -1,4 +1,5 @@
 import { SCRIPT_REGISTRY } from "../generated/script-registry";
+import { normalizeScriptKind, runUserScript, validateUserScript } from "./script-sandbox";
 import type { FilterRule, ProxyNode, SubscriptionTarget } from "../types";
 
 export type ScriptKind = "filter" | "operator";
@@ -36,6 +37,7 @@ export type ScriptPlugin = {
 };
 
 const MAX_SCRIPT_ACTIONS = 2;
+const MAX_CUSTOM_SCRIPTS = 2;
 const registry = new Map(SCRIPT_REGISTRY.map((script) => [script.metadata.id, script]));
 
 export function listScriptMetadata() {
@@ -62,7 +64,42 @@ export function validateScriptActions(filters: FilterRule[]) {
       }
     }
   }
+  const customScripts = filters.filter((filter) => filter.type === "custom-script");
+  if (customScripts.length > MAX_CUSTOM_SCRIPTS) return `At most ${MAX_CUSTOM_SCRIPTS} custom scripts are allowed per source or collection`;
+  for (const filter of customScripts) {
+    const error = validateUserScript(filter.code, filter.scriptKind);
+    if (error) return error;
+  }
   return undefined;
+}
+
+/**
+ * 执行用户在「自定义脚本」里填写的脚本。
+ * Cloudflare Workers 请求期禁止 eval / new Function，因此这里用受限解释器执行。
+ */
+export function applyCustomScriptAction(
+  proxies: ProxyNode[],
+  filter: FilterRule,
+  targetPlatform: SubscriptionTarget,
+  context: Record<string, unknown>,
+) {
+  const kind = normalizeScriptKind(filter.scriptKind);
+  const code = typeof filter.code === "string" ? filter.code : "";
+  const input = proxies.map((proxy) => structuredClone(proxy));
+  try {
+    const output = runUserScript(code, kind, input, {
+      arguments: object(filter.arguments),
+      options: object(filter.options),
+      targetPlatform,
+      context,
+      proxyUtils: PROXY_UTILS,
+    });
+    if (kind === "filter") return applyFilterResult(proxies, output, "custom script");
+    return validateOperatorResult(output, proxies.length, "custom script");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Custom script failed: ${message}`, { cause: error });
+  }
 }
 
 export async function applyScriptAction(

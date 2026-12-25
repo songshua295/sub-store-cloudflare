@@ -247,6 +247,12 @@ export default {
       fetchFailed: "获取失败"
     },
     disabledGroup: "停用",
+    status: {
+      disabled: "已停用",
+      disabledTip: "该订阅已停用，不会参与节点生成",
+      disableAt: "{date} 停用",
+      disableAtTip: "到 {date} 自动停用"
+    },
     details: {
       url: "订阅链接",
       disableUntil: "停用日期",
@@ -256,6 +262,7 @@ export default {
       disableAt: "指定日期停用",
       cancelDisable: "取消停用",
       confirm: "确定",
+      cancel: "取消",
       dateInvalid: "请选择今天之后的日期",
       succeed: "停用状态已更新"
     },
@@ -565,6 +572,14 @@ export default {
           personal: "个人构建时脚本",
           unavailable: "当前部署中没有这个脚本。请重新部署包含该脚本的 Worker。",
           limit: "每个订阅源或组合订阅最多添加两个脚本操作"
+        },
+        customScript: {
+          tip: "在输入框中编写自定义 JavaScript。Cloudflare Workers 请求期禁止 eval，脚本会由内置的受限解释器安全执行（支持常用语法、数组/字符串方法、正则与 Math/JSON）。",
+          operator: "节点操作",
+          filter: "节点过滤",
+          operatorPlaceholder: "function operator(proxies) {\n  return proxies.map((proxy) => {\n    proxy.name = proxy.name.trim();\n    return proxy;\n  });\n}",
+          filterPlaceholder: "function filter(proxies) {\n  return proxies.map((proxy) => !proxy.name.includes(\"expired\"));\n}",
+          limit: "每个订阅源或组合订阅最多添加两个自定义脚本"
         }
       },
       nodeActions: {
@@ -795,6 +810,11 @@ export default {
           label: "构建时脚本操作",
           tipsTitle: "脚本操作说明",
           tipsDes: "运行已经随 Worker 编译的节点修改脚本。内置脚本经过免费版验证；个人脚本需要重新部署。"
+        },
+        "Custom Script": {
+          label: "脚本操作",
+          tipsTitle: "脚本操作说明",
+          tipsDes: "直接编写 JavaScript 修改或过滤节点。Cloudflare Workers 请求期禁止 eval，脚本会在受限解释器中执行，仅支持常用语法与白名单内置对象。"
         }
       },
       sourceNamePicker: {
