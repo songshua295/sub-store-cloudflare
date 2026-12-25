@@ -183,7 +183,8 @@ export default {
       openDownload: "Open download link",
       delete: "Delete",
       openTarget: "Open {name} subscription",
-      copyTarget: "Copy {name} subscription"
+      copyTarget: "Copy {name} subscription",
+      importTarget: "Import into {name}"
     },
     subItem: {
       local: "Local subscription",
@@ -208,10 +209,22 @@ export default {
         cancel: "Cancel"
       }
     },
+    selection: {
+      manage: "Manage",
+      exit: "Exit",
+      toggle: "Select {displayName}",
+      selectAll: "Select all",
+      deselectAll: "Deselect all",
+      deleteSelected: "Delete selected",
+      batchDeleteTitle: "Batch delete",
+      batchDeleteDesc: "Delete {count} selected items?\nThey will be moved to the recycle bin on the Tools page.",
+      batchDeletePartial: "Deleted {success}/{total} items"
+    },
     copyNotify: {
       succeed: "Link copied",
       failed: "Failed to copy subscription link\n{e}",
-      linkFailed: "Failed to get the subscription link. Please try again later."
+      linkFailed: "Failed to get the subscription link. Please try again later.",
+      importUnsupported: "One-tap import is not supported for this format"
     },
     copyConfigNotify: {
       loading: "Cloning...",

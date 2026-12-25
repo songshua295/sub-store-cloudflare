@@ -183,7 +183,8 @@ export default {
       openDownload: "打开下载链接",
       delete: "删除",
       openTarget: "打开 {name} 订阅",
-      copyTarget: "复制 {name} 订阅"
+      copyTarget: "复制 {name} 订阅",
+      importTarget: "导入 {name} 客户端"
     },
     subItem: {
       local: "本地订阅",
@@ -208,10 +209,22 @@ export default {
         cancel: "取消"
       }
     },
+    selection: {
+      manage: "管理",
+      exit: "退出",
+      toggle: "选择 {displayName}",
+      selectAll: "全选",
+      deselectAll: "取消全选",
+      deleteSelected: "删除所选",
+      batchDeleteTitle: "批量删除",
+      batchDeleteDesc: "确定删除所选的 {count} 项吗？\n删除后可在「工具」页的回收站中恢复。",
+      batchDeletePartial: "已删除 {success}/{total} 项"
+    },
     copyNotify: {
       succeed: "已复制订阅链接\n请导入代理工具使用",
       failed: "复制订阅链接失败\n{e}",
-      linkFailed: "获取订阅链接失败，请稍后重试"
+      linkFailed: "获取订阅链接失败，请稍后重试",
+      importUnsupported: "该格式不支持一键导入"
     },
     copyConfigNotify: {
       loading: "克隆配置中...",

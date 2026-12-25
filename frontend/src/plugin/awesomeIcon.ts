@@ -26,9 +26,11 @@ import {
   faGrip,
   faLanguage,
   faLayerGroup,
-  faList,
-  faListCheck,
-  faTableColumns,
+   faList,
+   faListCheck,
+   faSquare,
+   faSquareCheck,
+   faTableColumns,
   faToggleOn,
   faToggleOff,
   faLocationArrow,
@@ -63,6 +65,8 @@ library.add(faLanguage);
 library.add(faLayerGroup);
 library.add(faList);
 library.add(faListCheck);
+library.add(faSquare);
+library.add(faSquareCheck);
 library.add(faTableColumns);
 library.add(faCheck);
 library.add(faClock);

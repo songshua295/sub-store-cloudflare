@@ -1,9 +1,9 @@
-<template>
+﻿<template>
   <nut-swipe
     ref="swipe"
     class="sub-item-swipe"
     :class="{ 'is-dual-column': props.isDualColumn }"
-    :disabled="props.disabled"
+    :disabled="props.disabled || selectionMode"
     @close="setIsMoveClose()"
     @open="setIsMoveOpen()"
   >
@@ -12,12 +12,27 @@
       :class="{
         'is-dual-column': props.isDualColumn,
         'is-simple': appearanceSetting.isSimpleMode,
+        'is-selected': selectionMode && isSelected,
       }"
       tabindex="0"
       @click="handleContentClick"
       @keydown.enter.self="handleContentClick"
       @keydown.space.self.prevent="handleContentClick"
     >
+      <button
+        v-if="selectionMode"
+        type="button"
+        class="sub-item-check tone-focus"
+        role="checkbox"
+        :aria-checked="isSelected"
+        :aria-label="t('subPage.selection.toggle', { displayName })"
+        @click.stop="toggleSelect"
+      >
+        <font-awesome-icon
+          :icon="isSelected ? 'fa-solid fa-square-check' : 'fa-solid fa-square'"
+          aria-hidden="true"
+        />
+      </button>
       <div
         v-if="
           appearanceSetting.subProgressStyle === 'background' &&
@@ -28,7 +43,7 @@
         :style="{ width: `${flow.progress * 100}%` }"
       ></div>
 
-      <!-- 图标触发即时预览（无嵌套方框外框） -->
+      <!-- 鍥炬爣瑙﹀彂鍗虫椂棰勮锛堟棤宓屽鏂规澶栨锛?-->
       <button
         v-if="appearanceSetting.isShowIcon"
         type="button"
@@ -73,7 +88,7 @@
             class="sub-item-menu"
             :class="{ 'simple-mode': appearanceSetting.isSimpleMode }"
           >
-            <!-- 复制链接（直出高频操作，不再藏在 < 折角后） -->
+            <!-- 澶嶅埗閾炬帴锛堢洿鍑洪珮棰戞搷浣滐紝涓嶅啀钘忓湪 < 鎶樿鍚庯級 -->
             <button
               type="button"
               class="sub-item-action-btn tone-focus"
@@ -84,7 +99,7 @@
               <font-awesome-icon icon="fa-solid fa-clone" aria-hidden="true" />
             </button>
 
-            <!-- 刷新 -->
+            <!-- 鍒锋柊 -->
             <button
               v-if="
                 props.type === 'sub' &&
@@ -100,7 +115,7 @@
               <font-awesome-icon icon="fa-solid fa-arrow-rotate-right" aria-hidden="true" />
             </button>
 
-            <!-- 编辑 -->
+            <!-- 缂栬緫 -->
             <button
               type="button"
               class="sub-item-action-btn tone-focus"
@@ -111,7 +126,7 @@
               <font-awesome-icon icon="fa-solid fa-pen-nib" aria-hidden="true" />
             </button>
 
-            <!-- 更多操作菜单 -->
+            <!-- 鏇村鎿嶄綔鑿滃崟 -->
             <button
               ref="moreAction"
               type="button"
@@ -192,7 +207,7 @@
       </div>
     </div>
 
-    <!-- 触屏滑动操作：克制单色中性按钮，消除彩色状态壳（TONE-VIS-STATUS-SLOP） -->
+    <!-- 瑙﹀睆婊戝姩鎿嶄綔锛氬厠鍒跺崟鑹蹭腑鎬ф寜閽紝娑堥櫎褰╄壊鐘舵€佸３锛圱ONE-VIS-STATUS-SLOP锛?-->
     <template v-if="appearanceSetting.isLeftRight" #left>
       <div class="sub-item-swipe-btn-wrapper">
         <button
@@ -266,7 +281,7 @@
     </template>
   </nut-swipe>
 
-  <!-- 弹出菜单挂到 body：卡片自身 overflow:hidden，不能在卡片内渲染 -->
+  <!-- 寮瑰嚭鑿滃崟鎸傚埌 body锛氬崱鐗囪嚜韬?overflow:hidden锛屼笉鑳藉湪鍗＄墖鍐呮覆鏌?-->
   <Teleport to="body">
     <div
       v-if="moreMenuVisible"
@@ -351,7 +366,17 @@ const props = defineProps<{
   collection?: Collection;
   disabled?: boolean;
   isDualColumn?: boolean;
+  selectionMode?: boolean;
+  isSelected?: boolean;
 }>();
+
+const emit = defineEmits<{
+  (e: "toggle-select", name: string): void;
+}>();
+
+const toggleSelect = () => {
+  emit("toggle-select", name);
+};
 const { copy, isSupported } = useClipboard();
 const { toClipboard: copyFallback } = useV3Clipboard();
 
@@ -431,7 +456,7 @@ const collectionDetail = computed(() => {
   }
   const displayNameList = nameList.map((itemName) => {
     const sub = subsStore.getOneSub(itemName);
-    return sub?.displayName || sub?.["display-name"] || sub?.name || `${itemName}(🚫)`;
+    return sub?.displayName || sub?.["display-name"] || sub?.name || `${itemName}(馃毇)`;
   });
   return `${t("subPage.collectionItem.contain")}: ${displayNameList.join(", ")}`;
 });
@@ -440,7 +465,7 @@ const appendRemarkToSimpleDetailLine = (value: string) => {
     return value;
   }
 
-  return [value, remarkText.value].filter(Boolean).join(" · ");
+  return [value, remarkText.value].filter(Boolean).join(" 路 ");
 };
 const simpleCollectionDetailLine = computed(() => {
   return appendRemarkToSimpleDetailLine(collectionDetail.value);
@@ -563,7 +588,7 @@ const flow = computed(() => {
         };
       } else {
         return {
-          firstLine: `⚠️ ${target.error?.type}`,
+          firstLine: `鈿狅笍 ${target.error?.type}`,
           secondLine: `${target.error?.message}`,
         };
       }
@@ -584,7 +609,7 @@ const simpleSubDetailLine = computed(() => {
   }
 
   const baseLine = flow.value.secondLine
-    ? `${flow.value.firstLine} · ${flow.value.secondLine}`
+    ? `${flow.value.firstLine} 路 ${flow.value.secondLine}`
     : flow.value.firstLine;
 
   return appendRemarkToSimpleDetailLine(baseLine);
@@ -614,7 +639,7 @@ const nonSimpleSecondLine = computed(() => {
     return remarkText.value;
   }
 
-  return [flow.value.secondLine, remarkText.value].filter(Boolean).join(" · ");
+  return [flow.value.secondLine, remarkText.value].filter(Boolean).join(" 路 ");
 });
 
 const closeCompare = () => {
@@ -705,7 +730,7 @@ const refreshCompare = async () => {
   }
 };
 
-// 更多操作弹出菜单：所有设备都提供清晰菜单入口，触屏设备仍可左滑
+// 鏇村鎿嶄綔寮瑰嚭鑿滃崟锛氭墍鏈夎澶囬兘鎻愪緵娓呮櫚鑿滃崟鍏ュ彛锛岃Е灞忚澶囦粛鍙乏婊?
 const moreMenuVisible = ref(false);
 const moreMenu = ref<HTMLElement>();
 const moreMenuStyle = ref<Record<string, string>>({});
@@ -822,6 +847,11 @@ const setTimeoutTF = () => {
 
 const handleContentClick = (event: Event) => {
   event.stopPropagation();
+
+  if (props.selectionMode) {
+    toggleSelect();
+    return;
+  }
 
   if (swipeIsOpen.value) {
     swipe.value.close();
@@ -952,7 +982,7 @@ const onClickDelete = () => {
   });
 };
 
-// 获取带下载 token 的链接；失败时提示错误，不回退到不带 token 的链接
+// 鑾峰彇甯︿笅杞?token 鐨勯摼鎺ワ紱澶辫触鏃舵彁绀洪敊璇紝涓嶅洖閫€鍒颁笉甯?token 鐨勯摼鎺?
 const resolveDownloadLink = async () => {
   try {
     return await getDownloadLink(props.type, name);
@@ -1107,6 +1137,49 @@ const refreshSubFlowsIfNeeded = async (force = false) => {
   overflow: hidden;
   transition: background-color var(--tone-dur-control) var(--tone-ease-out),
     border-color var(--tone-dur-control) var(--tone-ease-out);
+
+  &.is-selected {
+    border-color: var(--tone-primary);
+    background: var(--tone-bg-subtle);
+  }
+
+  .sub-item-check {
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--tone-radius-sm);
+    background: transparent;
+    color: var(--tone-ink-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color var(--tone-dur-control) var(--tone-ease-out),
+      color var(--tone-dur-control) var(--tone-ease-out);
+
+    svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    &:hover {
+      background: var(--tone-bg-surface);
+      color: var(--tone-ink);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--tone-shadow-focus);
+    }
+
+    .fa-square-check {
+      color: var(--tone-primary);
+    }
+  }
 
   &.is-dual-column {
     padding: 12px 14px;

@@ -284,5 +284,48 @@ export const useSubsStore = defineStore('subsStore', {
 
       return false;
     },
+    async deleteItems(names: string[], mode?: DeleteMode) {
+      const { showNotify } = useAppNotifyStore();
+
+      if (!Array.isArray(names) || names.length === 0) return false;
+
+      const findType = (name: string): SubsType | undefined => {
+        if (this.subs.some(sub => sub.name === name)) return 'sub';
+        if (this.collections.some(collection => collection.name === name)) return 'collection';
+        return undefined;
+      };
+
+      const results = await Promise.allSettled(
+        names.map((name) => {
+          const type = findType(name);
+          if (!type) return Promise.resolve(false);
+          return cloudflareApi.deleteItem(type, name, mode)
+            .then(res => res?.data?.status === 'success')
+            .catch(() => false);
+        }),
+      );
+
+      const successCount = results.filter(
+        result => result.status === 'fulfilled' && result.value === true,
+      ).length;
+
+      if (successCount > 0) {
+        await this.fetchSubsData();
+      }
+
+      if (successCount === names.length) {
+        showNotify({
+          type: 'danger',
+          title: t('subPage.deleteItem.succeedNotify'),
+        });
+        return true;
+      }
+
+      showNotify({
+        type: 'danger',
+        title: t('subPage.selection.batchDeletePartial', { success: successCount, total: names.length }),
+      });
+      return successCount > 0;
+    },
   },
 });

@@ -1,11 +1,11 @@
-<template>
+﻿<template>
   <div
     class="sub-page-root"
     @touchstart="onTouchStart"
     @touchmove="onTouchMove"
     @touchend="onTouchEnd"
   >
-    <!-- 添加订阅弹层（原生 Tone 模态，避免固定 setTimeout 截断并确保焦点管理） -->
+    <!-- 娣诲姞璁㈤槄寮瑰眰锛堝師鐢?Tone 妯℃€侊紝閬垮厤鍥哄畾 setTimeout 鎴柇骞剁‘淇濈劍鐐圭鐞嗭級 -->
     <Teleport to="body">
       <div
         v-if="addSubMounted"
@@ -127,7 +127,7 @@
       </div>
     </Teleport>
 
-    <!-- 浮动按钮 -->
+    <!-- 娴姩鎸夐挳 -->
     <Teleport to="body">
       <div v-if="hasSubs || hasCollections" class="drag-btn-wrapper">
         <nut-drag
@@ -147,7 +147,7 @@
             }px + env(safe-area-inset-bottom))`,
           }"
         >
-          <!-- 刷新 -->
+          <!-- 鍒锋柊 -->
           <button
             v-if="appearanceSetting.showFloatingRefreshButton"
             type="button"
@@ -158,7 +158,7 @@
             <font-awesome-icon icon="fa-solid fa-arrow-rotate-right" aria-hidden="true" />
           </button>
 
-          <!-- 加号 -->
+          <!-- 鍔犲彿 -->
           <button
             v-if="appearanceSetting.showFloatingAddButton"
             type="button"
@@ -174,8 +174,39 @@
       </div>
     </Teleport>
 
-    <!-- 页面内容 -->
-    <!-- 有数据 -->
+    <!-- 澶氶€夋ā寮忓簳閮ㄦ搷浣滄潯 -->
+    <Teleport to="body">
+      <Transition name="selection-bar">
+        <div v-if="selectionMode" class="selection-bar-wrapper">
+          <div class="selection-bar tone-glass-bar">
+            <button
+              type="button"
+              class="selection-bar-btn tone-focus"
+              @click="toggleSelectAll"
+            >
+              <font-awesome-icon
+                :icon="allVisibleSelected ? 'fa-solid fa-square-check' : 'fa-solid fa-square'"
+                aria-hidden="true"
+              />
+              <span>{{ allVisibleSelected ? $t('subPage.selection.deselectAll') : $t('subPage.selection.selectAll') }}</span>
+            </button>
+            <span class="selection-bar-count">{{ selectedCount }}</span>
+            <button
+              type="button"
+              class="selection-bar-btn is-danger tone-focus"
+              :disabled="selectedCount === 0 || batchDeleting"
+              @click="batchDeleteSelected"
+            >
+              <font-awesome-icon icon="fa-solid fa-trash-can" aria-hidden="true" />
+              <span>{{ $t('subPage.selection.deleteSelected') }}</span>
+            </button>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- 椤甸潰鍐呭 -->
+    <!-- 鏈夋暟鎹?-->
     <div v-if="hasSubs" class="subs-list-wrapper" :class="{ 'dual-column-mode': isDualColumnMode }">
       <div v-if="tags && tags.length > 0" ref="radioWrapperRef" class="radio-wrapper">
         <button
@@ -213,6 +244,19 @@
                 size="12px"
               ></nut-icon>
             </button>
+            <button
+              type="button"
+              class="list-manage-btn tone-focus"
+              :class="{ 'is-active': selectionMode }"
+              :aria-pressed="selectionMode"
+              @click="toggleSelectionMode"
+            >
+              <font-awesome-icon
+                :icon="selectionMode ? 'fa-solid fa-xmark' : 'fa-solid fa-list-check'"
+                aria-hidden="true"
+              />
+              <span>{{ selectionMode ? $t('subPage.selection.exit') : $t('subPage.selection.manage') }}</span>
+            </button>
           </div>
 
           <draggable
@@ -227,7 +271,7 @@
             :scroll="true"
             v-bind="{
               animation: 200,
-              disabled: false,
+              disabled: selectionMode,
               delay: 200,
               chosenClass: 'chosensub',
               handle: 'div',
@@ -243,6 +287,9 @@
                   type="sub"
                   :disabled="swipeDisabled"
                   :is-dual-column="isDualColumnMode"
+                  :selection-mode="selectionMode"
+                  :is-selected="selectedNames.has(element.name)"
+                  @toggle-select="toggleSelect"
                 />
               </div>
             </template>
@@ -264,6 +311,19 @@
                 size="12px"
               ></nut-icon>
             </button>
+            <button
+              type="button"
+              class="list-manage-btn tone-focus"
+              :class="{ 'is-active': selectionMode }"
+              :aria-pressed="selectionMode"
+              @click="toggleSelectionMode"
+            >
+              <font-awesome-icon
+                :icon="selectionMode ? 'fa-solid fa-xmark' : 'fa-solid fa-list-check'"
+                aria-hidden="true"
+              />
+              <span>{{ selectionMode ? $t('subPage.selection.exit') : $t('subPage.selection.manage') }}</span>
+            </button>
           </div>
 
           <draggable
@@ -278,7 +338,7 @@
             :scroll="true"
             v-bind="{
               animation: 200,
-              disabled: false,
+              disabled: selectionMode,
               delay: 200,
               chosenClass: 'chosensub',
               handle: 'div',
@@ -294,6 +354,9 @@
                   type="collection"
                   :disabled="swipeDisabled"
                   :is-dual-column="isDualColumnMode"
+                  :selection-mode="selectionMode"
+                  :is-selected="selectedNames.has(element.name)"
+                  @toggle-select="toggleSelect"
                 />
               </div>
             </template>
@@ -302,7 +365,7 @@
       </div>
     </div>
 
-    <!-- 没有数据 -->
+    <!-- 娌℃湁鏁版嵁 -->
     <div
       v-if="!isLoading && fetchResult && !hasSubs"
       class="empty-state-wrapper"
@@ -326,7 +389,7 @@
       </section>
     </div>
 
-    <!-- 数据加载失败 -->
+    <!-- 鏁版嵁鍔犺浇澶辫触 -->
     <div v-if="!isLoading && !fetchResult" class="empty-state-wrapper">
       <nut-empty class="load-failed-empty">
         <template #image>
@@ -491,7 +554,7 @@ watch(addSubBtnIsVisible, async (visible) => {
     lockBodyScroll();
     await nextTick();
     if (seq !== modalTransitionSeq) return;
-    // 强制刷新初始闭态样式，再切至开态以触发 CSS 过渡并立刻移入焦点
+    // 寮哄埗鍒锋柊鍒濆闂€佹牱寮忥紝鍐嶅垏鑷冲紑鎬佷互瑙﹀彂 CSS 杩囨浮骞剁珛鍒荤Щ鍏ョ劍鐐?
     addModalPanelRef.value?.getBoundingClientRect();
     addSubOpen.value = true;
     const firstFocusable = getModalFocusableElements()[0];
@@ -506,7 +569,7 @@ watch(addSubBtnIsVisible, async (visible) => {
 
   addSubOpen.value = false;
   await nextTick();
-  // 强制同步样式计算，使退场 CSS Transition 立即创建并能被 getAnimations() 捕获（无固定 setTimeout 截断）
+  // 寮哄埗鍚屾鏍峰紡璁＄畻锛屼娇閫€鍦?CSS Transition 绔嬪嵆鍒涘缓骞惰兘琚?getAnimations() 鎹曡幏锛堟棤鍥哄畾 setTimeout 鎴柇锛?
   addModalPanelRef.value?.getBoundingClientRect();
   const anims = [
     ...(addModalBackdropRef.value?.getAnimations?.() ?? []),
@@ -537,7 +600,7 @@ onBeforeUnmount(() => {
 });
 
 const adminToken = ref(getStoredAdminToken());
-// 登出 / 401 清除 token 后，同步清空输入框
+// 鐧诲嚭 / 401 娓呴櫎 token 鍚庯紝鍚屾娓呯┖杈撳叆妗?
 watch(adminTokenState, (value) => {
   adminToken.value = value;
 });
@@ -565,6 +628,70 @@ const sortFailed = ref(false);
 const hasUntagged = ref(false);
 const hasLocal = ref(false);
 const hasRemote = ref(false);
+
+// 澶氶€夋壒閲忓垹闄?
+const selectionMode = ref(false);
+const selectedNames = ref(new Set<string>());
+const batchDeleting = ref(false);
+const selectedCount = computed(() => selectedNames.value.size);
+const visibleItems = computed(() => [...filteredSubs.value, ...filteredCollections.value]);
+const allVisibleSelected = computed(() => {
+  return visibleItems.value.length > 0
+    && visibleItems.value.every((item: any) => selectedNames.value.has(item.name));
+});
+const toggleSelectionMode = () => {
+  selectionMode.value = !selectionMode.value;
+  if (!selectionMode.value) {
+    selectedNames.value = new Set();
+  }
+};
+const toggleSelect = (name: string) => {
+  const next = new Set(selectedNames.value);
+  if (next.has(name)) {
+    next.delete(name);
+  } else {
+    next.add(name);
+  }
+  selectedNames.value = next;
+};
+const toggleSelectAll = () => {
+  if (allVisibleSelected.value) {
+    selectedNames.value = new Set();
+  } else {
+    selectedNames.value = new Set(visibleItems.value.map((item: any) => item.name));
+  }
+};
+const batchDeleteSelected = () => {
+  if (selectedCount.value === 0 || batchDeleting.value) return;
+  Dialog({
+    title: t('subPage.selection.batchDeleteTitle'),
+    content: t('subPage.selection.batchDeleteDesc', { count: selectedCount.value }),
+    cancelText: t('subPage.deleteItem.btn.cancel'),
+    okText: t('subPage.deleteItem.btn.confirm'),
+    closeOnPopstate: true,
+    lockScroll: false,
+    onOk: async () => {
+      batchDeleting.value = true;
+      try {
+        const ok = await subsStore.deleteItems(Array.from(selectedNames.value));
+        if (ok) {
+          selectedNames.value = new Set();
+          selectionMode.value = false;
+        }
+      } finally {
+        batchDeleting.value = false;
+      }
+    },
+  });
+};
+
+// 绂诲紑椤甸潰鏃舵竻鐞嗗閫夌姸鎬?
+watch(() => route.path, (path) => {
+  if (path !== '/subs' && selectionMode.value) {
+    selectionMode.value = false;
+    selectedNames.value = new Set();
+  }
+});
 const tagNavBarHeight = computed(() => {
   return navBarHeight.value;
 });
@@ -574,7 +701,7 @@ const getTag = () => {
 const tag = ref(getTag());
 const tags = computed(() => {
   if (!hasSubs.value && !hasCollections.value) return [];
-  // 从 subs 和 collections 中获取所有的 tag, 去重
+  // 浠?subs 鍜?collections 涓幏鍙栨墍鏈夌殑 tag, 鍘婚噸
   const set = new Set<string>();
   let localFound = false;
   let remoteFound = false;
@@ -1429,6 +1556,179 @@ const importTips = () => {
   margin-top: 0;
   padding-top: 0;
   color: var(--tone-ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.list-manage-btn {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--tone-border);
+  border-radius: var(--tone-radius-pill);
+  background: transparent;
+  color: var(--tone-ink-muted);
+  font-size: var(--tone-text-xs);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color var(--tone-dur-control) var(--tone-ease-out),
+    color var(--tone-dur-control) var(--tone-ease-out),
+    border-color var(--tone-dur-control) var(--tone-ease-out);
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  &:hover {
+    color: var(--tone-ink);
+    background: var(--tone-bg-subtle);
+    border-color: var(--tone-border-control);
+  }
+
+  &.is-active {
+    background: var(--tone-primary);
+    border-color: var(--tone-primary);
+    color: var(--tone-ink-on-primary);
+    font-weight: 600;
+
+    &:hover {
+      background: var(--tone-primary-hover, var(--tone-primary));
+      color: var(--tone-ink-on-primary);
+    }
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--tone-shadow-focus);
+  }
+}
+
+.selection-bar-wrapper {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(
+    var(--tab-bar-height, 0px) + env(safe-area-inset-bottom, 0px) + 12px
+  );
+  z-index: var(--tone-z-dock);
+  @include centered-fixed-container;
+  pointer-events: none;
+}
+
+.selection-bar {
+  pointer-events: auto;
+  width: min(calc(100% - 32px), 420px);
+  box-sizing: border-box;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--tone-border);
+  border-radius: var(--tone-radius-lg);
+  background: var(--tone-glass-bar-bg, var(--tone-bg-surface));
+  backdrop-filter: blur(var(--tone-glass-bar-blur, 18px)) saturate(var(--tone-glass-bar-saturate, 140%));
+  -webkit-backdrop-filter: blur(var(--tone-glass-bar-blur, 18px)) saturate(var(--tone-glass-bar-saturate, 140%));
+  box-shadow: var(--tone-shadow-popover);
+}
+
+.selection-bar-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--tone-border);
+  border-radius: var(--tone-radius-md);
+  background: var(--tone-bg-surface);
+  color: var(--tone-ink-secondary);
+  font-size: var(--tone-text-caption);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--tone-dur-control) var(--tone-ease-out),
+    color var(--tone-dur-control) var(--tone-ease-out),
+    border-color var(--tone-dur-control) var(--tone-ease-out);
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--tone-bg-subtle);
+    color: var(--tone-ink);
+    border-color: var(--tone-border-control);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--tone-shadow-focus);
+  }
+
+  .fa-square-check {
+    color: var(--tone-primary);
+  }
+
+  &.is-danger {
+    margin-left: auto;
+    color: var(--tone-danger-ink, var(--tone-danger));
+    border-color: var(--tone-danger-border, var(--tone-border));
+
+    &:hover:not(:disabled) {
+      background: var(--tone-danger-soft, var(--tone-bg-subtle));
+      color: var(--tone-danger-ink, var(--tone-danger));
+    }
+  }
+}
+
+.selection-bar-count {
+  min-width: 24px;
+  text-align: center;
+  font-size: var(--tone-text-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--tone-ink-secondary);
+}
+
+.selection-bar-enter-active,
+.selection-bar-leave-active {
+  transition: opacity var(--tone-dur-page-enter, 180ms) var(--tone-ease-out),
+    transform var(--tone-dur-page-enter, 180ms) var(--tone-ease-out);
+}
+
+.selection-bar-enter-from,
+.selection-bar-leave-to {
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+@media (max-width: 767px) {
+  .list-manage-btn {
+    min-height: 36px;
+    padding: 4px 12px;
+  }
+
+  .selection-bar {
+    width: min(calc(100% - 24px), 420px);
+    padding: 8px;
+  }
+
+  .selection-bar-btn {
+    min-height: 40px;
+  }
 }
 
 .draggable-item {

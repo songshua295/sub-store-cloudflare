@@ -15,6 +15,16 @@
 
         <div class="actions">
           <button
+            v-if="platform.canImport"
+            type="button"
+            class="copy-sub-link tone-touch-target import-btn"
+            :aria-label="t('subPage.actions.importTarget', { name: platform.name })"
+            :title="t('subPage.actions.importTarget', { name: platform.name })"
+            @click.stop="targetImport(platform.path)"
+          >
+            <font-awesome-icon icon="fa-solid fa-file-import" aria-hidden="true" />
+          </button>
+          <button
             type="button"
             class="copy-sub-link tone-touch-target"
             :aria-label="t('subPage.actions.openTarget', { name: platform.name })"
@@ -57,8 +67,23 @@
   import { storeToRefs } from "pinia";
   import { useSettingsStore } from '@/store/settings';
   import { getDownloadLinkInfo, type DownloadLinkInfo } from '@/utils/downloadLink';
-  import { DOWNLOAD_TARGET_OPTIONS } from '@/constants/subscriptionTargets';
+  import { DOWNLOAD_TARGET_OPTIONS, type DownloadTarget } from '@/constants/subscriptionTargets';
   import { useI18n } from 'vue-i18n';
+
+  // 支持一键导入的 target（与后端 buildClientImportUrl 保持一致；uri/json/auto 不支持）
+  const IMPORTABLE_TARGETS = new Set<DownloadTarget>([
+    'mihomo',
+    'stash',
+    'surge',
+    'surge-mac',
+    'surfboard',
+    'loon',
+    'egern',
+    'shadowrocket',
+    'qx',
+    'sing-box',
+    'v2ray',
+  ]);
 
   const settingsStore = useSettingsStore();
   const { appearanceSetting } = storeToRefs(settingsStore);
@@ -183,16 +208,33 @@
     }
     showNotify({ title: notify });
   };
+  const targetImport = async (path: PlatformPath) => {
+    let importUrl: string | undefined;
+    try {
+      const link = await getRealLink(path);
+      importUrl = link.importUrl;
+    } catch (e) {
+      notifyLinkFailed(e);
+      return;
+    }
+    if (!importUrl) {
+      showNotify({ type: 'danger', title: t('subPage.copyNotify.importUnsupported') });
+      return;
+    }
+    window.location.href = importUrl;
+  };
   const platformList = [
     {
       name: general,
       path: null,
       icon: logoIcon,
+      canImport: false,
     },
     ...DOWNLOAD_TARGET_OPTIONS.map((target) => ({
       name: target.label,
       path: target.value,
       icon: target.icon,
+      canImport: IMPORTABLE_TARGETS.has(target.value),
     })),
   ];
   const tips = () => {
@@ -303,6 +345,20 @@
           &:focus-visible {
             outline: none;
             box-shadow: var(--tone-shadow-focus);
+          }
+
+          &.import-btn {
+            color: var(--tone-primary);
+
+            &:hover {
+              background: var(--tone-bg-subtle);
+              color: var(--tone-primary-hover, var(--tone-primary));
+            }
+
+            svg {
+              width: 15px;
+              height: 15px;
+            }
           }
         }
       }

@@ -646,13 +646,63 @@ function buildDownloadLink(c: ApiContext, kind: "source" | "collection", id: str
     if (value) url.searchParams.set(key, value);
   }
   const subscriptionUrl = url.toString();
+  const importUrl = buildClientImportUrl(target, subscriptionUrl, name);
   return {
     url: subscriptionUrl,
     subscriptionUrl,
-    ...(target === "shadowrocket" ? { importUrl: buildShadowrocketLink(subscriptionUrl, name) } : {}),
+    ...(importUrl ? { importUrl } : {}),
     target: target || "auto",
     tokenIncluded: Boolean(c.env.SUB_STORE_PUBLIC_DOWNLOAD_TOKEN),
   };
+}
+
+/**
+ * 依据下载 target 生成对应客户端的一键导入 scheme 链接。
+ * 不支持导入的 target 返回 undefined。
+ */
+function buildClientImportUrl(target: string | undefined, subscriptionUrl: string, name: string): string | undefined {
+  if (!target || !subscriptionUrl) return undefined;
+  const url = encodeURIComponent(subscriptionUrl);
+  const remark = encodeURIComponent(name.trim() || "订阅");
+
+  switch (target) {
+    // Mihomo 内核本身无 GUI，由 Mihomo Party / Clash Verge Rev / FlClash 等前端注册协议
+    case "mihomo":
+      return `clash://install-config?url=${url}&name=${remark}`;
+    case "stash":
+      // Stash 也兼容部分 clash://install-config
+      return `stash://install-config?url=${url}&name=${remark}`;
+    case "surge":
+    case "surge-mac":
+      // 注意是三个斜杠 ///
+      return `surge:///install-config?url=${url}`;
+    case "surfboard":
+      // 与 Surge 语法对齐，同样是三个斜杠 ///
+      return `surfboard:///install-config?url=${url}`;
+    case "egern":
+      // 兼容 Surge 的 ///install-config 风格，/// 与 :// 均可
+      return `egern:///install-config?url=${url}`;
+    case "loon":
+      // 参数名是 sub 而不是 url
+      return `loon://import?sub=${url}`;
+    case "qx": {
+      // 参数是对 {"server_remote": ["<订阅URL>,tag=<名称>"]} 做 URL 编码
+      const remoteResource = JSON.stringify({ server_remote: [`${subscriptionUrl},tag=${name.trim() || "订阅"}`] });
+      return `quantumult-x:///add-resource?remote-resource=${encodeURIComponent(remoteResource)}`;
+    }
+    case "shadowrocket":
+      // 对完整订阅链接做 Base64，可附带 #名称
+      return buildShadowrocketLink(subscriptionUrl, name);
+    case "sing-box":
+      // 名称放在 # 后面（需 URL 编码）
+      return `sing-box://import-remote-profile?url=${url}#${remark}`;
+    case "v2ray":
+      // v2rayNG：v2rayng://install-config?url=<URL>#<名称>；v2rayN 无标准 Scheme
+      return `v2rayng://install-config?url=${url}#${remark}`;
+    default:
+      // uri / json / auto 等不支持导入
+      return undefined;
+  }
 }
 
 function buildShadowrocketLink(subscriptionUrl: string, remark: string) {
@@ -713,8 +763,16 @@ function validateCollectionPayload(input: JsonMap, partial = false) {
 function validateRecordId(input: unknown, label: string) {
   const id = stringValue(input);
   if (!id) return `${label} id is required`;
-  if (!/^[a-z0-9_-]{1,64}$/.test(id)) {
-    return `${label} id must use 1-64 lowercase letters, numbers, underscores, or hyphens`;
+  if (id.length > 64) {
+    return `${label} id must be at most 64 characters`;
+  }
+  // 允许中文等任意字符，仅拒绝控制字符和 C0/C1 控制区，避免路径与存储异常
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(id)) {
+    return `${label} id must not contain control characters`;
+  }
+  // 拒绝 URL 路径分隔符，id 会被拼进 /download/<kind>/<id> 路径
+  if (/[/\\?#%]/.test(id)) {
+    return `${label} id must not contain / \\ ? # %`;
   }
   return undefined;
 }
