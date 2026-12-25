@@ -221,10 +221,13 @@ cloudSyncRoutes.post("/:id/load", async (c) => {
 });
 
 /**
- * 把 Bettbox 的 profiles 原生写入 sources（不经过 HTTP API）：
- *  - 已存在同 id：更新名称 / URL / UA；
- *  - URL 已被其他 id 占用：跳过；
- *  - 其余：新建 remote source。
+ * 把 Bettbox 的 profiles 原生写入 sources（不经过 HTTP API）。
+ *
+ * 以 URL 作为唯一判断依据：
+ *  - URL 已存在：直接跳过（不再按 id 覆盖）；
+ *  - URL 不存在且 profile id 空闲：新建 remote source；
+ *  - URL 不存在但 profile id 已被占用（说明同一个配置换了订阅地址）：
+ *    更新原记录的 URL，避免同 id 冲突或留下失效的旧地址。
  */
 async function syncBettboxSources(
   env: SubStoreEnv,
@@ -243,6 +246,14 @@ async function syncBettboxSources(
   const skipped: Array<{ id: string; reason: string }> = [];
 
   for (const item of items) {
+    // URL 已存在：无论 id 是否相同都跳过，避免重复订阅。
+    const urlOwner = byUrl.get(item.url);
+    if (urlOwner) {
+      skipped.push({ id: item.id, reason: `URL 已存在（${urlOwner.id}）` });
+      continue;
+    }
+
+    // profile id 已被占用但 URL 不同：视为同一个配置更换了订阅地址。
     const existing = byId.get(item.id);
     if (existing) {
       const meta: Record<string, unknown> = { ...(existing.meta || {}) };
@@ -256,12 +267,6 @@ async function syncBettboxSources(
       byId.set(source.id, source);
       byUrl.set(source.url, source);
       updated.push(source.id);
-      continue;
-    }
-
-    const urlOwner = byUrl.get(item.url);
-    if (urlOwner) {
-      skipped.push({ id: item.id, reason: `url already used by ${urlOwner.id}` });
       continue;
     }
 

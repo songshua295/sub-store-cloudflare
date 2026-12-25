@@ -53,6 +53,23 @@
             aria-hidden="true"
           />
         </button>
+
+        <button
+          v-if="showDetailToggle"
+          type="button"
+          class="nav-icon-button navBar-left-icon navBar-left-icon--details tone-focus tone-touch-target"
+          :class="{ 'is-active': listPageViewStore.showSubsDetails }"
+          :aria-label="t('navBar.actions.toggleDetails')"
+          :title="t('navBar.actions.toggleDetails')"
+          :aria-pressed="listPageViewStore.showSubsDetails"
+          @click="listPageViewStore.toggleSubsDetails()"
+        >
+          <font-awesome-icon
+            class="icon"
+            icon="fa-solid fa-circle-info"
+            aria-hidden="true"
+          />
+        </button>
       </div>
 
       <div
@@ -127,6 +144,7 @@ import { initStores } from "@/utils/initApp";
 import { useMethodStore } from "@/store/methodStore";
 import { useAppNotifyStore } from "@/store/appNotify";
 import { useListSearchStore } from "@/store/listSearch";
+import { useListPageViewStore } from "@/store/listPageView";
 
 const { showNotify } = useAppNotifyStore();
 const { t } = useI18n();
@@ -136,6 +154,7 @@ const methodStore = useMethodStore();
 const systemStore = useSystemStore();
 const settingsStore = useSettingsStore();
 const listSearchStore = useListSearchStore();
+const listPageViewStore = useListPageViewStore();
 const { appearanceSetting } = storeToRefs(settingsStore);
 
 const { navBarHeight, navBartop } = storeToRefs(systemStore);
@@ -193,6 +212,11 @@ const isListSearchActive = computed(() => {
   return showSearchButton.value
     && listSearchStore.isSearchOpen
     && listSearchStore.activeRoutePath === route.path;
+});
+
+// 订阅列表左上角的「详细信息」开关
+const showDetailToggle = computed(() => {
+  return route.path === "/subs" && !isListSearchActive.value;
 });
 
 const listSearchQuery = computed({

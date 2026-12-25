@@ -43,7 +43,8 @@ export default {
     actions: {
       back: "Back",
       refresh: "Refresh data",
-      add: "Create"
+      add: "Create",
+      toggleDetails: "Details"
     },
     listSearch: {
       open: "Search",
@@ -242,7 +243,21 @@ export default {
       noFlow: "Usage info disabled",
       noFlowInfo: "No flow info",
       flowError: "Failed to get usage",
-      noExpiresInfo: "No expires info"
+      noExpiresInfo: "No expires info",
+      fetchFailed: "Fetch failed"
+    },
+    disabledGroup: "Disabled",
+    details: {
+      url: "Subscription URL",
+      disableUntil: "Disable date",
+      disabledNow: "Disabled now",
+      noDisableDate: "Not set",
+      disableNow: "Disable now",
+      disableAt: "Disable on date",
+      cancelDisable: "Cancel disable",
+      confirm: "Confirm",
+      dateInvalid: "Pick a date after today",
+      succeed: "Disable state updated"
     },
     deleteItem: {
       title: "Delete",

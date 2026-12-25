@@ -372,9 +372,19 @@ export function sourceToSubscription(source: SourceRecord): SubscriptionSource {
     url: source.url,
     content: source.content,
     filters: source.filters,
-    enabled: source.enabled,
+    enabled: isSourceActive(source),
     meta: source.meta,
   };
+}
+
+/**
+ * 订阅当前是否可用：手动停用（enabled=false）或到达停用日期（meta.disabledUntil）都视为停用。
+ * 停用日期是惰性判断的，不需要定时任务。
+ */
+export function isSourceActive(source: { enabled: boolean; meta?: Record<string, unknown> }, now = Date.now()) {
+  if (!source.enabled) return false;
+  const until = Number(source.meta?.disabledUntil);
+  return !(Number.isFinite(until) && until > 0 && until <= now);
 }
 
 export async function getSubscriptionCollection(env: SubStoreEnv, id: string): Promise<SubscriptionCollection | undefined> {

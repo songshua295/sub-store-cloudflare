@@ -65,7 +65,7 @@
             @blur="customerBlurValidate('name')"
             v-model.trim="form.name"
             :placeholder="$t(`editorPage.subConfig.basic.name.placeholder`)"
-            :disabled="isEditMode"
+            :disabled="isEditMode && editType !== 'subs'"
             maxlength="64"
             autocapitalize="none"
             spellcheck="false"

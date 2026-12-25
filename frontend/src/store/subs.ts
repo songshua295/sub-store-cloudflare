@@ -18,6 +18,13 @@ let flowRequestSequence = 0;
 
 const canFetchFlowsForCurrentPage = () => window.location.pathname === '/subs';
 
+// 已停用（手动停用或到达停用日期）的订阅不再请求流量信息
+const isSubDisabled = (sub: Sub) => {
+  if (sub.enabled === false) return true;
+  const until = Number(sub.disabledUntil);
+  return Number.isFinite(until) && until > 0 && until <= Date.now();
+};
+
 const createFlowRequestState = (flowKey: string, parentSignal: AbortSignal) => {
   fetchFlowAbortControllers.get(flowKey)?.abort();
 
@@ -151,6 +158,19 @@ export const useSubsStore = defineStore('subsStore', {
       flowFetchedAt.clear();
       this.$reset();
     },
+    /**
+     * 与服务端保持一致：首次拿到流量到期时间时，把「到期时间 + 1 天」写成本地停用日期。
+     * 服务端已经写入，这里只是让列表立即显示，不额外发请求。
+     */
+    syncDisableDate(name: string, data: any) {
+      if (data?.status !== 'success') return;
+      const expires = Number(data.data?.expires);
+      if (!Number.isFinite(expires) || expires <= 0) return;
+      const target = this.subs.find(item => item.name === name);
+      if (!target || target.autoDisableApplied === true) return;
+      target.disabledUntil = Math.trunc((expires + 24 * 60 * 60) * 1000);
+      target.autoDisableApplied = true;
+    },
     async fetchFlows(sub?: Sub[], options: FetchFlowsOptions = {}) {
       type FlowUrlItem = [string, string, boolean, boolean, boolean];
       if (!canFetchFlowsForCurrentPage()) {
@@ -198,11 +218,23 @@ export const useSubsStore = defineStore('subsStore', {
             if (data) {
               this.flows[url] = {...data, hideExpire, showRemaining };
               flowFetchedAt.set(url, Date.now());
+              this.syncDisableDate(name, data);
             }
           }
         } catch (e) {
           if (isAbortError(e) || requestSignal.aborted) {
             throw e;
+          }
+          // 单个订阅获取失败（网络异常、格式不对等）只记录到该订阅上，不打断其他订阅
+          if (isLatestFlowRequest(url, requestVersion, requestSignal)) {
+            this.flows[url] = {
+              status: 'failed',
+              error: {
+                code: 'FLOW_FETCH_FAILED',
+                type: t('subPage.subItem.fetchFailed'),
+                message: e instanceof Error ? e.message : String(e),
+              },
+            };
           }
         } finally {
           clearRequest();
@@ -210,7 +242,7 @@ export const useSubsStore = defineStore('subsStore', {
       };
 
       const now = Date.now();
-      const flowsUrlList = (getFlowsUrlList(sub || this.subs) as FlowUrlItem[])
+      const flowsUrlList = (getFlowsUrlList((sub || this.subs).filter(item => !isSubDisabled(item))) as FlowUrlItem[])
         .filter(([url]) => !missingOnly || !(url in this.flows))
         .filter(([url, , noFlow]) => {
           if (force || noFlow || !(url in this.flows)) return true;

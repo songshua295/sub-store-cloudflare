@@ -43,7 +43,8 @@ export default {
     actions: {
       back: "返回",
       refresh: "刷新数据",
-      add: "新建"
+      add: "新建",
+      toggleDetails: "详细信息"
     },
     listSearch: {
       open: "搜索",
@@ -242,7 +243,21 @@ export default {
       noFlow: "已关闭流量查询",
       noFlowInfo: "无流量信息",
       flowError: "无法获取流量信息",
-      noExpiresInfo: "无有效期信息"
+      noExpiresInfo: "无有效期信息",
+      fetchFailed: "获取失败"
+    },
+    disabledGroup: "停用",
+    details: {
+      url: "订阅链接",
+      disableUntil: "停用日期",
+      disabledNow: "已立即停用",
+      noDisableDate: "未设置",
+      disableNow: "立即停用",
+      disableAt: "指定日期停用",
+      cancelDisable: "取消停用",
+      confirm: "确定",
+      dateInvalid: "请选择今天之后的日期",
+      succeed: "停用状态已更新"
     },
     deleteItem: {
       title: "删除",

@@ -463,7 +463,8 @@ const toApiSource = (data: JsonMap) => {
     url: data.url || '',
     content: data.content || '',
     filters: toApiFilters(data.process),
-    enabled: data.enabled !== false,
+    // 只有显式传入时才提交 enabled，避免编辑器保存时把「已停用」的订阅重新启用
+    ...(typeof data.enabled === 'boolean' ? { enabled: data.enabled } : {}),
     meta,
   };
 };
@@ -620,6 +621,16 @@ export function useCloudflareApi() {
         method: 'get',
         signal,
       });
+    },
+    setSourceDisabled: (
+      name: string,
+      data: { mode: 'now' | 'date' | 'cancel'; until?: number },
+    ): AxiosPromise<MyAxiosRes> => {
+      return request({
+        url: `/api/sources/${encodeURIComponent(name)}/disable`,
+        method: 'post',
+        data,
+      }).then(response => adaptResponseData(response, result => fromApiSource(result)));
     },
     getDownloadLink: (
       type: 'sub' | 'collection',

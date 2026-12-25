@@ -4,6 +4,8 @@ export const useListPageViewStore = defineStore("listPageViewStore", {
   state: () => {
     return {
       singleColumnLockRoutePath: "",
+      // 订阅列表左上角「详细信息」开关：展开订阅链接、停用日期与停用操作
+      showSubsDetails: false,
     };
   },
   getters: {
@@ -12,6 +14,9 @@ export const useListPageViewStore = defineStore("listPageViewStore", {
     },
   },
   actions: {
+    toggleSubsDetails() {
+      this.showSubsDetails = !this.showSubsDetails;
+    },
     lockToSingleColumn(routePath: string) {
       this.singleColumnLockRoutePath = routePath;
     },

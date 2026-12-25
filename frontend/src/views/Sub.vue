@@ -228,7 +228,7 @@
             {{ $t('subPage.onboarding.createCollection') }}
           </router-link>
         </section>
-        <div v-if="filterdSubsCount > 0" class="subs-list-content">
+        <div v-if="activeSubs.length > 0" class="subs-list-content">
           <div class="title-wrappers">
             <button
               type="button"
@@ -237,7 +237,7 @@
               @click="toggleFold('sub')"
             >
               <span class="list-title-text">{{ $t('specificWord.singleSub') }}</span>
-              <span class="list-title-count">({{ filterdSubsCount }})</span>
+              <span class="list-title-count">({{ activeSubs.length }})</span>
               <nut-icon
                 class="list-title-chevron"
                 :name="isFold('sub') ? 'rect-right' : 'rect-down'"
@@ -263,7 +263,7 @@
             v-if="!isFold('sub')"
             class="list-draggable"
             :class="{ 'dual-column': isDualColumnMode }"
-            v-model="filteredSubs"
+            v-model="activeSubs"
             item-key="name"
             :scroll-sensitivity="200"
             :force-fallback="true"
@@ -289,6 +289,7 @@
                   :is-dual-column="isDualColumnMode"
                   :selection-mode="selectionMode"
                   :is-selected="selectedNames.has(element.name)"
+                  :show-details="listPageViewStore.showSubsDetails"
                   @toggle-select="toggleSelect"
                 />
               </div>
@@ -361,6 +362,45 @@
               </div>
             </template>
           </draggable>
+        </div>
+
+        <!-- 停用分组：停用的单条订阅统一放到列表末尾，不参与拖拽 -->
+        <div v-if="disabledSubs.length > 0" class="subs-list-content disabled-group">
+          <div class="title-wrappers">
+            <button
+              type="button"
+              class="list-title tone-focus"
+              :aria-expanded="!isFold('disabled')"
+              @click="toggleFold('disabled')"
+            >
+              <span class="list-title-text">{{ $t('subPage.disabledGroup') }}</span>
+              <span class="list-title-count">({{ disabledSubs.length }})</span>
+              <nut-icon
+                class="list-title-chevron"
+                :name="isFold('disabled') ? 'rect-right' : 'rect-down'"
+                size="12px"
+              ></nut-icon>
+            </button>
+          </div>
+
+          <div
+            v-if="!isFold('disabled')"
+            class="list-draggable"
+            :class="{ 'dual-column': isDualColumnMode }"
+          >
+            <div v-for="element in disabledSubs" :key="element.name" class="draggable-item">
+              <SubListItem
+                :sub="element"
+                type="sub"
+                :disabled="swipeDisabled"
+                :is-dual-column="isDualColumnMode"
+                :selection-mode="selectionMode"
+                :is-selected="selectedNames.has(element.name)"
+                :show-details="listPageViewStore.showSubsDetails"
+                @toggle-select="toggleSelect"
+              />
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -456,6 +496,7 @@ import { useAppNotifyStore } from "@/store/appNotify";
 import { useGlobalStore } from "@/store/global";
 import { useSystemStore } from "@/store/system";
 import { useListSearchStore } from "@/store/listSearch";
+import { useListPageViewStore } from "@/store/listPageView";
 import { useMethodStore } from '@/store/methodStore';
 import { useSettingsStore } from '@/store/settings';
 import { useSubsStore } from "@/store/subs";
@@ -597,6 +638,10 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 
 onBeforeUnmount(() => {
   unlockBodyScroll();
+  if (nowTimer) {
+    clearInterval(nowTimer);
+    nowTimer = null;
+  }
 });
 
 const adminToken = ref(getStoredAdminToken());
@@ -610,6 +655,7 @@ const globalStore = useGlobalStore();
 const systemStore = useSystemStore();
 const settingsStore = useSettingsStore();
 const listSearchStore = useListSearchStore();
+const listPageViewStore = useListPageViewStore();
 const { hasSubs, hasCollections, subs, collections } = storeToRefs(subsStore);
 const { appearanceSetting } = storeToRefs(settingsStore);
 const { effectiveListViewMode } = useListViewMode();
@@ -746,9 +792,6 @@ const tags = computed(() => {
   }
   return result;
 });
-const filterdSubsCount = computed(() => {
-  return subs.value.filter(shouldShowElement).length;
-});
 const filterdColsCount = computed(() => {
   return collections.value.filter(shouldShowElement).length;
 });
@@ -816,6 +859,9 @@ const { tagBarRef: radioWrapperRef, tagBarHeight: radioWrapperHeight } = useTagB
 
 onMounted(() => {
   methodStore.registerMethod("addSub", addSub);
+  nowTimer = setInterval(() => {
+    nowTick.value = Date.now();
+  }, 60 * 1000);
   refreshMissingFlows();
 });
 
@@ -921,6 +967,33 @@ const shouldShowElement = (element: any) => {
 };
 const filteredSubs = useFilteredDraggableList(subs, shouldShowElement);
 const filteredCollections = useFilteredDraggableList(collections, shouldShowElement);
+
+// 每分钟刷新一次当前时间：停用日期到点后会自动归入「停用」分组
+const nowTick = ref(Date.now());
+let nowTimer: ReturnType<typeof setInterval> | null = null;
+
+const isSubDisabled = (sub: any) => {
+  if (sub?.enabled === false) return true;
+  const until = Number(sub?.disabledUntil);
+  return Number.isFinite(until) && until > 0 && until <= nowTick.value;
+};
+
+// 启用中的订阅：可拖拽排序
+const activeSubs = computed({
+  get: () => filteredSubs.value.filter(sub => !isSubDisabled(sub)),
+  set: (reordered: Sub[]) => {
+    let index = 0;
+    filteredSubs.value = filteredSubs.value.map((item) => {
+      if (isSubDisabled(item)) return item;
+      const next = reordered[index];
+      index += 1;
+      return next ?? item;
+    });
+  },
+});
+
+// 停用中的订阅：固定在列表末尾的独立分组，不参与拖拽排序
+const disabledSubs = computed(() => filteredSubs.value.filter(sub => isSubDisabled(sub)));
 
 const upload = () => {
   try {

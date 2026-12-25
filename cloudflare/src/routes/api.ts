@@ -170,6 +170,41 @@ apiRoutes.patch("/sources/:name", async (c) => {
   const payloadError = validateSourcePayload(input, true);
   if (payloadError) return failed(c, payloadError);
   const source = mergeSource(existing, fromApiSource(input, true));
+  const nextId = stringValue(input.id || input.name || existing.id);
+
+  // 修改订阅 ID：新建一条新 ID 记录、删除旧记录，并同步更新组合订阅与分享链接的引用。
+  if (nextId && nextId !== existing.id) {
+    const idError = validateRecordId(nextId, "Source");
+    if (idError) return failed(c, idError);
+    if (await getSource(c.env, nextId)) return failed(c, "Source id already exists", 409);
+
+    source.id = nextId;
+    source.updatedAt = Date.now();
+    const validationError = validateSource(source);
+    if (validationError) return failed(c, validationError);
+
+    const { statement } = await prepareSourceUpsert(c.env, source);
+    const now = Date.now();
+    const collectionUpdates = (await listCollections(c.env))
+      .filter((collection) => collection.sourceIds.includes(existing.id))
+      .map((collection) => {
+        const sourceIds = collection.sourceIds.map((id) => (id === existing.id ? nextId : id));
+        return c.env.DB.prepare("UPDATE collections SET source_ids_json = ?, updated_at = ? WHERE id = ?")
+          .bind(JSON.stringify(sourceIds), now, collection.id);
+      });
+
+    await c.env.DB.batch([
+      statement,
+      c.env.DB.prepare("DELETE FROM sources WHERE id = ?").bind(existing.id),
+      c.env.DB.prepare(
+        "UPDATE download_grants SET resource_id = ?, updated_at = ? WHERE resource_type = 'source' AND resource_id = ?",
+      ).bind(nextId, now, existing.id),
+      ...collectionUpdates,
+    ]);
+
+    return success(c, toApiSource(source));
+  }
+
   const validationError = validateSource(source);
   if (validationError) return failed(c, validationError);
   return success(c, toApiSource(await upsertSource(c.env, source)));
@@ -448,10 +483,49 @@ apiRoutes.get("/source/flow/:name", async (c) => {
     const headers = await fetchFlowHeaders(parsed);
     const flow = parseFlowHeaders([stringValue(sub.meta.subUserinfo), headers].filter(Boolean).join("; "));
     if (!flow) return flowFailed(c, "No flow info");
+    // 停用日期只是附加信息，写入失败不影响本次流量信息的返回
+    await applyFlowDisableDate(c.env, sub, flow.expires).catch(() => undefined);
     return success(c, flow);
   } catch (error) {
-    return flowFailed(c, error instanceof Error ? error.message : String(error), 500);
+    return flowFailed(c, error instanceof Error ? error.message : String(error), 502, "FLOW_FETCH_FAILED");
   }
+});
+
+/**
+ * 首次拿到流量到期时间时，把「到期时间 + 1 天」写入停用日期。
+ * autoDisableApplied 保证只自动写入一次，之后以用户手动设置为准。
+ */
+async function applyFlowDisableDate(env: SubStoreEnv, sub: SourceRecord, expires: number | undefined) {
+  if (typeof expires !== "number" || !Number.isFinite(expires) || expires <= 0) return;
+  if (sub.meta.autoDisableApplied === true) return;
+  const disabledUntil = Math.trunc((expires + 24 * 60 * 60) * 1000);
+  await upsertSource(env, {
+    ...sub,
+    meta: { ...sub.meta, disabledUntil, autoDisableApplied: true },
+  });
+}
+
+apiRoutes.post("/sources/:name/disable", async (c) => {
+  const existing = await getSource(c.env, c.req.param("name"));
+  if (!existing) return failed(c, "Source not found", 404);
+  const input: JsonMap = await c.req.json<JsonMap>().catch(() => ({}));
+  const mode = stringValue(input.mode);
+  const meta: Record<string, unknown> = { ...existing.meta, autoDisableApplied: true };
+  if (mode === "now") {
+    delete meta.disabledUntil;
+    return success(c, toApiSource(await upsertSource(c.env, { ...existing, enabled: false, meta })));
+  }
+  if (mode === "date") {
+    const until = Number(input.until);
+    if (!Number.isFinite(until) || until <= Date.now()) return failed(c, "Disable date must be in the future", 400);
+    meta.disabledUntil = Math.trunc(until);
+    return success(c, toApiSource(await upsertSource(c.env, { ...existing, enabled: true, meta })));
+  }
+  if (mode === "cancel") {
+    delete meta.disabledUntil;
+    return success(c, toApiSource(await upsertSource(c.env, { ...existing, enabled: true, meta })));
+  }
+  return failed(c, "Disable mode must be now, date or cancel", 400);
 });
 
 function envPayload(env: SubStoreEnv) {
@@ -836,8 +910,8 @@ type FlowRequest = {
   timeout: number;
 };
 
-function flowFailed(c: ApiContext, message: string, status = 400) {
-  return c.json({ status: "failed", error: { code: "NO_FLOW_INFO", type: "NO_FLOW_INFO", message } }, status as 400);
+function flowFailed(c: ApiContext, message: string, status = 400, code = "NO_FLOW_INFO") {
+  return c.json({ status: "failed", error: { code, type: code, message } }, status as 400);
 }
 
 function parseFlowRequest(sub: JsonMap, settings: JsonMap = {}): FlowRequest | undefined {
@@ -889,6 +963,7 @@ async function fetchFlowHeaders(input: FlowRequest) {
       headers: { "user-agent": input.userAgent, ...input.headers },
       signal: controller.signal,
     });
+    if (!response.ok) throw new Error(`Flow request failed: ${response.status}`);
     const headerFlow = response.headers.get("subscription-userinfo");
     const appUrl = response.headers.get("profile-web-page-url");
     const planName = response.headers.get("profile-title") || response.headers.get("plan-name");

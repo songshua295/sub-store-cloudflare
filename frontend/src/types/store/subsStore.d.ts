@@ -40,6 +40,9 @@ interface Sub {
   ua?: string;
   subUserinfo?: string;
   tag?: string[];
+  enabled?: boolean;
+  disabledUntil?: number;
+  autoDisableApplied?: boolean;
   process: Process[];
 }
 

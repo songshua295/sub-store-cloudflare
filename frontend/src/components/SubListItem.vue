@@ -82,6 +82,11 @@
             <span v-for="i in tag" :key="i" class="tag">
               <nut-tag>{{ i }}</nut-tag>
             </span>
+            <span
+              v-if="flowErrorHint"
+              class="sub-item-error-hint"
+              :title="flowErrorHint"
+            >{{ flowErrorHint }}</span>
           </h3>
 
           <div
@@ -204,6 +209,67 @@
             <span>{{ remarkText }}</span>
           </p>
         </template>
+
+        <!-- 详细信息：订阅链接、停用日期与停用操作（左上角开关控制） -->
+        <div
+          v-if="showDetails && type === 'sub' && !selectionMode"
+          class="sub-item-details"
+          @click.stop
+        >
+          <p class="detail-row">
+            <span class="detail-label">{{ t('subPage.details.url') }}</span>
+            <span class="detail-value detail-url">{{ props.sub.url || '-' }}</span>
+          </p>
+          <p class="detail-row">
+            <span class="detail-label">{{ t('subPage.details.disableUntil') }}</span>
+            <span class="detail-value" :class="{ 'is-danger': disableUntilText.isDisabled }">
+              {{ disableUntilText.text }}
+            </span>
+          </p>
+          <div class="detail-actions">
+            <button
+              type="button"
+              class="detail-btn tone-focus"
+              :disabled="disablePending || props.sub.enabled === false"
+              @click="disableNow"
+            >
+              {{ t('subPage.details.disableNow') }}
+            </button>
+            <button
+              type="button"
+              class="detail-btn tone-focus"
+              :disabled="disablePending"
+              @click="toggleDatePicker"
+            >
+              {{ t('subPage.details.disableAt') }}
+            </button>
+            <button
+              v-if="isSubDisabled"
+              type="button"
+              class="detail-btn tone-focus"
+              :disabled="disablePending"
+              @click="cancelDisable"
+            >
+              {{ t('subPage.details.cancelDisable') }}
+            </button>
+          </div>
+          <div v-if="datePickerVisible" class="detail-date-row">
+            <input
+              v-model="disableDateInput"
+              class="detail-date-input tone-focus"
+              type="date"
+              :min="minDisableDate"
+            />
+            <button
+              type="button"
+              class="detail-btn is-primary tone-focus"
+              :disabled="disablePending"
+              @click="confirmDisableDate"
+            >
+              {{ t('subPage.details.confirm') }}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -368,6 +434,7 @@ const props = defineProps<{
   isDualColumn?: boolean;
   selectionMode?: boolean;
   isSelected?: boolean;
+  showDetails?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -435,6 +502,79 @@ const isDualNonSimpleMode = computed(() => {
 });
 const { flows } = storeToRefs(subsStore);
 
+// 单条订阅获取失败（网络异常、链接失效、格式不对等）时，在名称旁用淡红色提示，不影响其他订阅
+const flowErrorHint = computed(() => {
+  if (props.type !== "sub" || !props.sub) return "";
+  const target: any = toRaw(flows.value[props.sub.url] || flows.value[props.sub.name]);
+  // NO_FLOW_INFO 只代表没有流量信息，不算获取失败
+  if (!target || target.status !== "failed" || target.error?.code === "NO_FLOW_INFO") return "";
+  return String(target.error?.message || target.error?.type || t("subPage.subItem.fetchFailed"));
+});
+
+// 详细信息里的停用状态与停用操作
+const disablePending = ref(false);
+const datePickerVisible = ref(false);
+const disableDateInput = ref("");
+const minDisableDate = computed(() => dayjs().add(1, "day").format("YYYY-MM-DD"));
+
+const isSubDisabled = computed(() => {
+  if (!props.sub) return false;
+  if (props.sub.enabled === false) return true;
+  const until = Number(props.sub.disabledUntil);
+  return Number.isFinite(until) && until > 0 && until <= Date.now();
+});
+
+const disableUntilText = computed(() => {
+  if (!props.sub) return { text: "", isDisabled: false };
+  if (props.sub.enabled === false) {
+    return { text: t("subPage.details.disabledNow"), isDisabled: true };
+  }
+  const until = Number(props.sub.disabledUntil);
+  if (!Number.isFinite(until) || until <= 0) {
+    return { text: t("subPage.details.noDisableDate"), isDisabled: false };
+  }
+  return {
+    text: dayjs(until).format("YYYY-MM-DD HH:mm"),
+    isDisabled: until <= Date.now(),
+  };
+});
+
+const applyDisable = async (mode: "now" | "date" | "cancel", until?: number) => {
+  if (disablePending.value) return;
+  disablePending.value = true;
+  try {
+    await cloudflareApi.setSourceDisabled(name, until ? { mode, until } : { mode });
+    await subsStore.updateOneData("subs", name);
+    datePickerVisible.value = false;
+    showNotify({ title: t("subPage.details.succeed") });
+  } catch (e) {
+    console.error(e);
+  } finally {
+    disablePending.value = false;
+  }
+};
+
+const disableNow = () => applyDisable("now");
+const cancelDisable = () => applyDisable("cancel");
+
+const toggleDatePicker = () => {
+  datePickerVisible.value = !datePickerVisible.value;
+  if (datePickerVisible.value && !disableDateInput.value) {
+    disableDateInput.value = minDisableDate.value;
+  }
+};
+
+const confirmDisableDate = () => {
+  const until = disableDateInput.value
+    ? dayjs(disableDateInput.value).startOf("day").valueOf()
+    : Number.NaN;
+  if (!Number.isFinite(until) || until <= Date.now()) {
+    showNotify({ type: "danger", title: t("subPage.details.dateInvalid") });
+    return;
+  }
+  applyDisable("date", until);
+};
+
 const defaultTypeIcon = computed(() => {
   if (props.type === "collection") return "fa-solid fa-layer-group";
   if (props.sub?.source === "local") return "fa-solid fa-code";
@@ -465,7 +605,7 @@ const appendRemarkToSimpleDetailLine = (value: string) => {
     return value;
   }
 
-  return [value, remarkText.value].filter(Boolean).join(" 路 ");
+  return [value, remarkText.value].filter(Boolean).join(" · ");
 };
 const simpleCollectionDetailLine = computed(() => {
   return appendRemarkToSimpleDetailLine(collectionDetail.value);
@@ -588,8 +728,8 @@ const flow = computed(() => {
         };
       } else {
         return {
-          firstLine: `鈿狅笍 ${target.error?.type}`,
-          secondLine: `${target.error?.message}`,
+          firstLine: t("subPage.subItem.fetchFailed"),
+          secondLine: target.error?.message || "",
         };
       }
     }
@@ -609,7 +749,7 @@ const simpleSubDetailLine = computed(() => {
   }
 
   const baseLine = flow.value.secondLine
-    ? `${flow.value.firstLine} 路 ${flow.value.secondLine}`
+    ? `${flow.value.firstLine} · ${flow.value.secondLine}`
     : flow.value.firstLine;
 
   return appendRemarkToSimpleDetailLine(baseLine);
@@ -639,7 +779,7 @@ const nonSimpleSecondLine = computed(() => {
     return remarkText.value;
   }
 
-  return [flow.value.secondLine, remarkText.value].filter(Boolean).join(" 路 ");
+  return [flow.value.secondLine, remarkText.value].filter(Boolean).join(" · ");
 });
 
 const closeCompare = () => {
@@ -1518,6 +1658,108 @@ const refreshSubFlowsIfNeeded = async (force = false) => {
 
   .sub-item-more-menu .more-menu-item {
     min-height: 44px;
+  }
+}
+
+// 获取失败提示：淡红色标签，不打断其他订阅
+.sub-item-error-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  padding: 1px 6px;
+  border-radius: var(--tone-radius-sm);
+  background: var(--tone-danger-soft);
+  color: var(--tone-danger-ink, var(--tone-danger));
+  font-size: var(--tone-text-xs);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 详细信息面板：订阅链接、停用日期与停用操作
+.sub-item-details {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--tone-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: default;
+
+  .detail-row {
+    margin: 0;
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: var(--tone-text-xs);
+    color: var(--tone-ink-muted);
+  }
+
+  .detail-label {
+    flex: 0 0 auto;
+    color: var(--tone-ink-secondary);
+  }
+
+  .detail-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+
+    &.is-danger {
+      color: var(--tone-danger-ink, var(--tone-danger));
+    }
+  }
+
+  .detail-actions,
+  .detail-date-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .detail-btn {
+    padding: 4px 10px;
+    border-radius: var(--tone-radius-pill);
+    border: 1px solid var(--tone-border);
+    background: var(--tone-bg-surface);
+    color: var(--tone-ink-secondary);
+    font-size: var(--tone-text-xs);
+    cursor: pointer;
+    transition: background-color var(--tone-dur-control) var(--tone-ease-out),
+      border-color var(--tone-dur-control) var(--tone-ease-out),
+      color var(--tone-dur-control) var(--tone-ease-out);
+
+    &:hover:not(:disabled) {
+      background: var(--tone-bg-subtle);
+      border-color: var(--tone-border-control);
+      color: var(--tone-ink);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--tone-shadow-focus);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    &.is-primary {
+      border-color: var(--tone-primary);
+      color: var(--tone-primary);
+    }
+  }
+
+  .detail-date-input {
+    padding: 4px 8px;
+    border-radius: var(--tone-radius-sm);
+    border: 1px solid var(--tone-border);
+    background: var(--tone-bg-surface);
+    color: var(--tone-ink);
+    font-size: var(--tone-text-xs);
   }
 }
 </style>

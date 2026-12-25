@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { failed, isTokenValid } from "../lib/http";
 import { authorizeScopedDownload } from "../lib/compatibility-resources";
 import { buildSubscriptionResult, getTargetContentType, normalizeTarget, normalizeTargetAlias } from "../lib/subscription";
-import { getRoutingTemplate, getSettings, getSource, getSubscriptionCollection, getSubscriptionSources, sourceToSubscription } from "../lib/store";
+import { getRoutingTemplate, getSettings, getSource, getSubscriptionCollection, getSubscriptionSources, isSourceActive, sourceToSubscription } from "../lib/store";
 import type { SubscriptionCollection, SubscriptionSource, SubscriptionTarget } from "../types";
 
 export const downloadRoutes = new Hono<{ Bindings: SubStoreEnv }>();
@@ -35,7 +35,7 @@ downloadRoutes.get("/download/source/:name/:target?/:token?", async (c) => {
   if (!tokenKind) return failed(c, "Download token is invalid", 403);
 
   const source = await getSource(c.env, c.req.param("name"));
-  if (!source || !source.enabled) return failed(c, "Subscription not found", 404);
+  if (!source || !isSourceActive(source)) return failed(c, "Subscription not found", 404);
   const subscriptionSource = sourceToSubscription(source);
 
   return renderDownload(c, {
