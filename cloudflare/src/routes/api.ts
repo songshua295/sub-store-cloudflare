@@ -476,17 +476,21 @@ apiRoutes.get("/link/collection/:name", async (c) => {
 apiRoutes.get("/source/flow/:name", async (c) => {
   const sub = await getSource(c.env, c.req.param("name"));
   if (!sub) return flowFailed(c, "Source not found", 404);
+  // 已缓存的流量信息：本地订阅直接展示它，远程订阅请求失败时也回退到它
+  const cachedFlow = parseFlowHeaders(stringValue(sub.meta.subUserinfo));
   const parsed = parseFlowRequest(toApiSource(sub), await getSettings(c.env));
-  if (!parsed) return flowFailed(c, "No flow info");
+  if (!parsed) return cachedFlow ? success(c, cachedFlow) : flowFailed(c, "No flow info");
 
   try {
     const headers = await fetchFlowHeaders(parsed);
     const flow = parseFlowHeaders([stringValue(sub.meta.subUserinfo), headers].filter(Boolean).join("; "));
-    if (!flow) return flowFailed(c, "No flow info");
+    if (!flow) return cachedFlow ? success(c, cachedFlow) : flowFailed(c, "No flow info");
     // 停用日期只是附加信息，写入失败不影响本次流量信息的返回
     await applyFlowDisableDate(c.env, sub, flow.expires).catch(() => undefined);
     return success(c, flow);
   } catch (error) {
+    // 远程拉取失败但有缓存时用缓存，避免把 403 这类原始请求错误当成订阅错误展示
+    if (cachedFlow) return success(c, cachedFlow);
     return flowFailed(c, error instanceof Error ? error.message : String(error), 502, "FLOW_FETCH_FAILED");
   }
 });
@@ -915,6 +919,8 @@ function flowFailed(c: ApiContext, message: string, status = 400, code = "NO_FLO
 }
 
 function parseFlowRequest(sub: JsonMap, settings: JsonMap = {}): FlowRequest | undefined {
+  // 本地订阅只是本地内容，不存在可拉取流量的远程地址（即使残留了 url 也不请求）
+  if (stringValue(sub.type) === "local") return undefined;
   const rawUrl = stringValue(sub.url);
   const args = parseUrlArguments(rawUrl);
   const flowUrl = stringValue(args.flowUrl) || rawUrl.split("#")[0];

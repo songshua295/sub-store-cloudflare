@@ -467,6 +467,8 @@ const { flows } = storeToRefs(subsStore);
 // 单条订阅获取失败（网络异常、链接失效、格式不对等）时，在名称旁用淡红色提示，不影响其他订阅
 const flowErrorHint = computed(() => {
   if (props.type !== "sub" || !props.sub) return "";
+  // 本地订阅没有远程流量可拉取，流量失败不属于订阅本身错误，不在这里提示
+  if (props.sub.source === "local") return "";
   const target: any = toRaw(flows.value[props.sub.url] || flows.value[props.sub.name]);
   // NO_FLOW_INFO 只代表没有流量信息，不算获取失败
   if (!target || target.status !== "failed" || target.error?.code === "NO_FLOW_INFO") return "";
