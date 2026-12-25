@@ -6,6 +6,8 @@ import { failed, requireAdmin, success } from "../lib/http";
 import { BUILTIN_TEMPLATE_IDS } from "../lib/defaults";
 import { MAX_API_BODY_BYTES, MAX_FLOW_RESPONSE_BYTES, PayloadTooLargeError } from "../lib/limits";
 import { readResponseText } from "../lib/read";
+import { externalProfileRoutes } from "./external-profiles";
+import { cloudSyncRoutes } from "./cloud-sync";
 import { convertRules, type RuleTarget } from "../lib/rules";
 import { listScriptMetadata, validateScriptActions } from "../lib/scripts";
 import {
@@ -58,6 +60,9 @@ import type {
 } from "../types";
 
 export const apiRoutes = new Hono<{ Bindings: SubStoreEnv }>();
+
+apiRoutes.route("/", externalProfileRoutes);
+apiRoutes.route("/cloud-sync", cloudSyncRoutes);
 
 type JsonMap = Record<string, unknown>;
 type ApiContext = Context<{ Bindings: SubStoreEnv }>;

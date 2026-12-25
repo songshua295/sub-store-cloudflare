@@ -81,6 +81,113 @@
       </div>
     </section>
 
+
+    <section
+      v-else-if="activeTab === 'sync'"
+      id="tools-panel-sync"
+      class="tool-card"
+      role="tabpanel"
+      aria-labelledby="tools-tab-sync"
+    >
+      <!-- New config form -->
+      <div v-if="syncShowForm" class="sync-form-wrapper">
+        <h3 class="sync-form-title">{{ syncEditingId ? t('toolsPage.sync.editTitle') : t('toolsPage.sync.formTitle') }}</h3>
+        <div class="sync-form-grid">
+          <label class="field">
+            <span class="field-label">{{ t('toolsPage.sync.configName') }}</span>
+            <input v-model.trim="syncForm.name" type="text" :placeholder="t('toolsPage.sync.configName')" />
+          </label>
+          <label class="field">
+            <span class="field-label">{{ t('toolsPage.sync.platform') }}</span>
+            <select v-model="syncForm.platform">
+              <option value="webdav">{{ t('toolsPage.sync.platformWebdav') }}</option>
+              <option value="s3">{{ t('toolsPage.sync.platformS3') }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">{{ t('toolsPage.sync.category') }}</span>
+            <select v-model="syncForm.category">
+              <option value="bettbox">{{ t('toolsPage.sync.categoryBettbox') }}</option>
+              <option value="flclash" disabled>{{ t('toolsPage.sync.categoryFlclash') }} ({{ t('toolsPage.sync.comingSoon') }})</option>
+              <option value="v2rayng" disabled>{{ t('toolsPage.sync.categoryV2rayng') }} ({{ t('toolsPage.sync.comingSoon') }})</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">{{ t('toolsPage.sync.url') }}</span>
+            <input v-model.trim="syncForm.url" type="text" :placeholder="t('toolsPage.sync.urlPlaceholder')" />
+          </label>
+          <label class="field">
+            <span class="field-label">{{ t('toolsPage.sync.path') }}</span>
+            <input v-model.trim="syncForm.path" type="text" :placeholder="t('toolsPage.sync.pathPlaceholder')" />
+          </label>
+          <label class="field">
+            <span class="field-label">{{ t('toolsPage.sync.username') }}</span>
+            <input v-model.trim="syncForm.username" type="text" :placeholder="t('toolsPage.sync.username')" />
+          </label>
+          <label class="field">
+            <span class="field-label">{{ t('toolsPage.sync.password') }}</span>
+            <input v-model.trim="syncForm.password" type="password" :placeholder="t('toolsPage.sync.password')" />
+          </label>
+        </div>
+        <div class="sync-form-actions">
+          <button type="button" class="tool-btn tone-focus" :disabled="syncTesting" @click="testSyncConnection">
+            {{ syncTesting ? t('toolsPage.sync.testing') : t('toolsPage.sync.testConnection') }}
+          </button>
+          <button type="button" class="tool-btn" @click="cancelSyncForm">{{ t('myPage.btn.cancel') }}</button>
+          <nut-button type="primary" :loading="syncSaving" :disabled="syncSaving" @click="saveSyncConfig">
+            {{ t('toolsPage.sync.save') }}
+          </nut-button>
+        </div>
+      </div>
+
+      <!-- Config list -->
+      <div v-if="!syncShowForm" class="sync-list-header">
+        <button type="button" class="tool-btn tone-focus" @click="showSyncForm">
+          <font-awesome-icon icon="fa-solid fa-plus" aria-hidden="true" />
+          <span>{{ t('toolsPage.sync.addNew') }}</span>
+        </button>
+      </div>
+
+      <p v-if="!syncShowForm && syncConfigs.length === 0" class="empty">{{ t('toolsPage.sync.empty') }}</p>
+      <div v-if="!syncShowForm && syncConfigs.length > 0" class="item-list">
+        <div v-for="config in syncConfigs" :key="config.id" class="list-item sync-list-item">
+          <div class="list-item-main">
+            <strong>
+              {{ config.name }}
+              <span class="badge" :class="config.enabled ? 'is-on' : 'is-off'">
+                {{ config.platform === 'webdav' ? t('toolsPage.sync.platformWebdav') : t('toolsPage.sync.platformS3') }}
+              </span>
+              <span class="badge is-on">{{ categoryLabel(config.category) }}</span>
+            </strong>
+            <small>{{ config.url }} / {{ config.path }}</small>
+          </div>
+          <div class="actions sync-item-actions">
+            <button type="button" class="tool-btn tone-focus" :disabled="syncLoadingId === config.id" @click="loadSyncConfig(config)">
+              {{ syncLoadingId === config.id ? t('toolsPage.sync.loading') : t('toolsPage.sync.load') }}
+            </button>
+            <button type="button" class="tool-btn" @click="editSyncConfig(config)">{{ t('toolsPage.sync.edit') }}</button>
+            <button type="button" class="tool-btn is-danger tone-focus" @click="deleteSyncConfig(config)">{{ t('toolsPage.sync.delete') }}</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Load result dialog -->
+      <div v-if="syncLoadResult" class="sync-load-result">
+        <div class="sync-load-result-head">
+          <strong>{{ t('toolsPage.sync.loadResultTitle') }}</strong>
+          <button type="button" class="tool-btn tone-focus" @click="syncLoadResult = null">✕</button>
+        </div>
+        <p v-if="syncLoadResult.urls.length === 0" class="empty">{{ t('toolsPage.sync.loadResultEmpty') }}</p>
+        <div v-else class="sync-load-result-body">
+          <div v-for="(url, index) in syncLoadResult.urls" :key="index" class="sync-url-row">
+            <code>{{ url }}</code>
+            <button type="button" class="tool-btn tone-focus" @click="copyText(url)">
+              <font-awesome-icon icon="fa-solid fa-clone" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
     <section
       v-else-if="activeTab === 'shares'"
       id="tools-panel-shares"
@@ -217,7 +324,7 @@ import { useAppNotifyStore } from '@/store/appNotify';
 import { useSubsStore } from '@/store/subs';
 import { formatDateTime } from '@/utils/formatDateTime';
 
-type ToolsTab = 'converter' | 'shares' | 'recycle';
+type ToolsTab = 'converter' | 'sync' | 'shares' | 'recycle';
 type ShareResourceType = 'source' | 'collection';
 type RecycleResourceType = ShareResourceType | 'template' | 'share';
 
@@ -266,8 +373,192 @@ const shareForm = reactive({ resourceType: 'source' as ShareResourceType, resour
 const conversionTargets = computed(() => conversionKind.value === 'proxy' ? proxyTargets : ruleTargets);
 const hasConversionResult = computed(() => Boolean(conversionRan.value || conversionOutput.value || conversionStats.value));
 
+// --- Cloud Sync (WebDAV / S3) ---
+type SyncConfig = {
+  id: string;
+  name: string;
+  platform: string;
+  category: string;
+  url: string;
+  path: string;
+  username: string;
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+};
+
+const syncConfigs = ref<SyncConfig[]>([]);
+const syncShowForm = ref(false);
+const syncEditingId = ref<string | null>(null);
+const syncTesting = ref(false);
+const syncSaving = ref(false);
+const syncLoadingId = ref<string | null>(null);
+const syncLoadResult = ref<{ urls: string[]; files: Array<{ fileName: string; urlCount: number; urls: string[] }> } | null>(null);
+const syncForm = reactive({
+  name: '',
+  platform: 'webdav',
+  category: 'bettbox',
+  url: '/dav/',
+  path: '',
+  username: '',
+  password: '',
+});
+
+const categoryLabel = (category: string) => {
+  const map: Record<string, string> = {
+    bettbox: t('toolsPage.sync.categoryBettbox'),
+    flclash: t('toolsPage.sync.categoryFlclash'),
+    v2rayng: t('toolsPage.sync.categoryV2rayng'),
+  };
+  return map[category] || category;
+};
+
+const resetSyncForm = () => {
+  syncForm.name = '';
+  syncForm.platform = 'webdav';
+  syncForm.category = 'bettbox';
+  syncForm.url = '/dav/';
+  syncForm.path = '';
+  syncForm.username = '';
+  syncForm.password = '';
+  syncEditingId.value = null;
+};
+
+const showSyncForm = () => {
+  resetSyncForm();
+  syncShowForm.value = true;
+};
+
+const cancelSyncForm = () => {
+  syncShowForm.value = false;
+  resetSyncForm();
+};
+
+const editSyncConfig = async (config: SyncConfig) => {
+  try {
+    const response = await api.getCloudSyncConfig(config.id);
+    const data = (response?.data as any)?.data;
+    if (data) {
+      syncForm.name = data.name || '';
+      syncForm.platform = data.platform || 'webdav';
+      syncForm.category = data.category || 'bettbox';
+      syncForm.url = data.url || '';
+      syncForm.path = data.path || '';
+      syncForm.username = data.username || '';
+      syncForm.password = data.password || '';
+      syncEditingId.value = config.id;
+      syncShowForm.value = true;
+    }
+  } catch (error) {
+    notifyError(error);
+  }
+};
+
+const testSyncConnection = async () => {
+  if (syncTesting.value) return;
+  syncTesting.value = true;
+  try {
+    const response = await api.testCloudSyncConnection({
+      platform: syncForm.platform,
+      url: syncForm.url,
+      path: syncForm.path,
+      username: syncForm.username,
+      password: syncForm.password,
+    });
+    const data = (response?.data as any)?.data;
+    if (data?.ok) {
+      showNotify({ type: 'success', title: t('toolsPage.sync.testSuccess') });
+    } else {
+      showNotify({ type: 'danger', title: t('toolsPage.sync.testFailed', { message: data?.message || 'Unknown error' }) });
+    }
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    syncTesting.value = false;
+  }
+};
+
+const saveSyncConfig = async () => {
+  if (syncSaving.value) return;
+  if (!syncForm.name.trim()) {
+    showNotify({ type: 'danger', title: t('toolsPage.sync.nameRequired') });
+    return;
+  }
+  if (!syncForm.url.trim()) {
+    showNotify({ type: 'danger', title: t('toolsPage.sync.urlRequired') });
+    return;
+  }
+  syncSaving.value = true;
+  try {
+    const payload = {
+      name: syncForm.name,
+      platform: syncForm.platform,
+      category: syncForm.category,
+      url: syncForm.url,
+      path: syncForm.path || syncForm.category,
+      username: syncForm.username,
+      password: syncForm.password,
+    };
+    if (syncEditingId.value) {
+      await api.updateCloudSyncConfig(syncEditingId.value, payload);
+    } else {
+      await api.createCloudSyncConfig(payload);
+    }
+    await loadSyncConfigs();
+    syncShowForm.value = false;
+    resetSyncForm();
+    showNotify({ type: 'success', title: t('toolsPage.sync.save') });
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    syncSaving.value = false;
+  }
+};
+
+const deleteSyncConfig = (config: SyncConfig) => {
+  Dialog({
+    title: t('toolsPage.sync.delete'),
+    content: `${config.name}?`,
+    popClass: 'auto-dialog',
+    okText: t('toolsPage.sync.delete'),
+    cancelText: t('myPage.btn.cancel'),
+    closeOnClickOverlay: true,
+    onOk: () => run(async () => {
+      await api.deleteCloudSyncConfig(config.id);
+      await loadSyncConfigs();
+    }),
+  });
+};
+
+const loadSyncConfig = async (config: SyncConfig) => {
+  if (syncLoadingId.value) return;
+  syncLoadingId.value = config.id;
+  try {
+    const response = await api.loadCloudSyncConfig(config.id);
+    const data = (response?.data as any)?.data;
+    if (data) {
+      syncLoadResult.value = {
+        urls: data.urls || [],
+        files: data.files || [],
+      };
+      showNotify({ type: 'success', title: t('toolsPage.sync.loadSuccess', { count: data.totalUrls || 0 }) });
+    }
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    syncLoadingId.value = null;
+  }
+};
+
+const loadSyncConfigs = async () => {
+  const response = await api.getCloudSyncConfigs();
+  const data = (response?.data as any)?.data;
+  syncConfigs.value = Array.isArray(data) ? data : [];
+};
+
 const toolTabs = computed<Array<{ key: ToolsTab; label: string; count: number }>>(() => [
   { key: 'converter', label: t('toolsPage.converter.title'), count: 0 },
+  { key: 'sync', label: t('toolsPage.sync.title'), count: syncConfigs.value.length },
   { key: 'shares', label: t('toolsPage.shares.title'), count: shares.value.length },
   { key: 'recycle', label: t('toolsPage.recycle.title'), count: recycleEntries.value.length },
 ]);
@@ -427,7 +718,7 @@ const copyText = (value: string) => run(async () => {
   showNotify({ type: 'success', title: t('toolsPage.notify.copied') });
 });
 
-onMounted(() => run(() => Promise.all([loadShares(), loadRecycle()])));
+onMounted(() => run(() => Promise.all([loadShares(), loadRecycle(), loadSyncConfigs()])));
 </script>
 
 <style lang="scss" scoped>
@@ -846,6 +1137,107 @@ textarea {
   }
 
   .list-item .actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+.sync-form-wrapper {
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--tone-border);
+}
+
+.sync-form-title {
+  margin: 0 0 12px;
+  font-size: var(--tone-text-caption);
+  font-weight: 600;
+  color: var(--tone-ink);
+}
+
+.sync-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin-bottom: 12px;
+  text-align: left;
+}
+
+.sync-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.sync-form-actions .nut-button {
+  margin-right: 0;
+}
+
+.sync-list-header {
+  margin-bottom: 12px;
+}
+
+.sync-list-item .sync-item-actions {
+  flex-shrink: 0;
+}
+
+.sync-load-result {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--tone-border);
+  border-radius: var(--tone-radius-md);
+  background: var(--tone-bg-subtle);
+}
+
+.sync-load-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.sync-load-result-head strong {
+  color: var(--tone-ink);
+  font-size: var(--tone-text-caption);
+  font-weight: 600;
+}
+
+.sync-load-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.sync-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-url-row code {
+  flex: 1;
+  min-width: 0;
+  color: var(--tone-ink);
+  font-family: var(--tone-font-mono);
+  font-size: var(--tone-text-xs);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+@media (max-width: 520px) {
+  .sync-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sync-form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sync-list-item .sync-item-actions {
     width: 100%;
     justify-content: flex-end;
   }

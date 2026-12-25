@@ -701,5 +701,14 @@ export function useCloudflareApi() {
         data,
       }).then(response => adaptResponseData(response, result => fromApiPayload(apiListType, result)));
     },
+    // Cloud Sync (WebDAV / S3) configs
+    getCloudSyncConfigs: (): AxiosPromise<MyAxiosRes> => request({ url: '/api/cloud-sync', method: 'get' }),
+    getCloudSyncConfig: (id: string): AxiosPromise<MyAxiosRes> => request({ url: `/api/cloud-sync/${encodeURIComponent(id)}`, method: 'get' }),
+    createCloudSyncConfig: (data: any): AxiosPromise<MyAxiosRes> => request({ url: '/api/cloud-sync', method: 'post', data }),
+    updateCloudSyncConfig: (id: string, data: any): AxiosPromise<MyAxiosRes> => request({ url: `/api/cloud-sync/${encodeURIComponent(id)}`, method: 'patch', data }),
+    deleteCloudSyncConfig: (id: string): AxiosPromise<MyAxiosRes> => request({ url: `/api/cloud-sync/${encodeURIComponent(id)}`, method: 'delete' }),
+    testCloudSyncConnection: (data: any): AxiosPromise<MyAxiosRes> => request({ url: '/api/cloud-sync/test', method: 'post', data }),
+    testCloudSyncConnectionById: (id: string): AxiosPromise<MyAxiosRes> => request({ url: `/api/cloud-sync/${encodeURIComponent(id)}/test`, method: 'post' }),
+    loadCloudSyncConfig: (id: string): AxiosPromise<MyAxiosRes> => request({ url: `/api/cloud-sync/${encodeURIComponent(id)}/load`, method: 'post' }),
   };
 }

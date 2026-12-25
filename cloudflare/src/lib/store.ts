@@ -628,7 +628,7 @@ function isPlainObject(input: unknown) {
   return Boolean(input && typeof input === "object" && !Array.isArray(input));
 }
 
-function parseJson<T>(text: string, fallback: T): T {
+export function parseJson<T>(text: string, fallback: T): T {
   try {
     return JSON.parse(text) as T;
   } catch {
@@ -659,4 +659,114 @@ function toId(input: string) {
     .replace(/[^a-z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 64) || "item";
+}
+
+// ---------------------------------------------------------------------------
+// Cloud Sync Configs (WebDAV / S3)
+// ---------------------------------------------------------------------------
+
+export type CloudSyncConfigRecord = {
+  id: string;
+  name: string;
+  platform: "webdav" | "s3";
+  category: "bettbox" | "flclash" | "v2rayng";
+  url: string;
+  path: string;
+  username: string;
+  password: string;
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+};
+
+type CloudSyncRow = {
+  id: string;
+  name: string;
+  platform: string;
+  category: string;
+  url: string;
+  path: string;
+  username: string;
+  password: string;
+  enabled: number;
+  created_at: number;
+  updated_at: number;
+};
+
+const cloudSyncFromRow = (row: CloudSyncRow): CloudSyncConfigRecord => ({
+  id: row.id,
+  name: row.name,
+  platform: row.platform as CloudSyncConfigRecord["platform"],
+  category: row.category as CloudSyncConfigRecord["category"],
+  url: row.url,
+  path: row.path,
+  username: row.username,
+  password: row.password,
+  enabled: row.enabled !== 0,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+export async function listCloudSyncConfigs(env: SubStoreEnv): Promise<CloudSyncConfigRecord[]> {
+  const rows = await env.DB.prepare("SELECT * FROM cloud_sync_configs ORDER BY created_at ASC").all<CloudSyncRow>();
+  return rows.results.map(cloudSyncFromRow);
+}
+
+export async function getCloudSyncConfig(env: SubStoreEnv, id: string): Promise<CloudSyncConfigRecord | undefined> {
+  const row = await env.DB.prepare("SELECT * FROM cloud_sync_configs WHERE id = ?").bind(id).first<CloudSyncRow>();
+  return row ? cloudSyncFromRow(row) : undefined;
+}
+
+export async function upsertCloudSyncConfig(
+  env: SubStoreEnv,
+  input: Partial<CloudSyncConfigRecord>,
+): Promise<CloudSyncConfigRecord> {
+  const now = Date.now();
+  const id = input.id || toId(input.name || "config");
+  const record: CloudSyncConfigRecord = {
+    id,
+    name: input.name || id,
+    platform: input.platform || "webdav",
+    category: input.category || "bettbox",
+    url: input.url || "",
+    path: input.path || "",
+    username: input.username || "",
+    password: input.password || "",
+    enabled: input.enabled !== false,
+    createdAt: input.createdAt || now,
+    updatedAt: now,
+  };
+
+  await env.DB.prepare(
+    `INSERT INTO cloud_sync_configs (id, name, platform, category, url, path, username, password, enabled, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       platform = excluded.platform,
+       category = excluded.category,
+       url = excluded.url,
+       path = excluded.path,
+       username = excluded.username,
+       password = excluded.password,
+       enabled = excluded.enabled,
+       updated_at = excluded.updated_at`,
+  ).bind(
+    record.id,
+    record.name,
+    record.platform,
+    record.category,
+    record.url,
+    record.path,
+    record.username,
+    record.password,
+    record.enabled ? 1 : 0,
+    record.createdAt,
+    record.updatedAt,
+  ).run();
+
+  return record;
+}
+
+export async function deleteCloudSyncConfig(env: SubStoreEnv, id: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM cloud_sync_configs WHERE id = ?").bind(id).run();
 }
