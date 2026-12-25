@@ -129,6 +129,7 @@
             <input v-model.trim="syncForm.password" type="password" :placeholder="t('toolsPage.sync.password')" />
           </label>
         </div>
+        <p v-if="syncForm.platform === 's3'" class="sync-form-hint">{{ t('toolsPage.sync.s3Hint') }}</p>
         <div class="sync-form-actions">
           <button type="button" class="tool-btn tone-focus" :disabled="syncTesting" @click="testSyncConnection">
             {{ syncTesting ? t('toolsPage.sync.testing') : t('toolsPage.sync.testConnection') }}
@@ -152,8 +153,16 @@
       <div v-if="!syncShowForm && syncConfigs.length > 0" class="item-list">
         <div v-for="config in syncConfigs" :key="config.id" class="list-item sync-list-item">
           <div class="list-item-main">
-            <strong>
-              {{ config.name }}
+            <strong class="sync-item-title">
+              <span class="sync-item-name">{{ config.name }}</span>
+              <button
+                type="button"
+                class="tool-btn tone-focus sync-load-btn"
+                :disabled="syncLoadingId === config.id"
+                @click="loadSyncConfig(config)"
+              >
+                {{ syncLoadingId === config.id ? t('toolsPage.sync.loading') : t('toolsPage.sync.load') }}
+              </button>
               <span class="badge" :class="config.enabled ? 'is-on' : 'is-off'">
                 {{ config.platform === 'webdav' ? t('toolsPage.sync.platformWebdav') : t('toolsPage.sync.platformS3') }}
               </span>
@@ -162,8 +171,13 @@
             <small>{{ config.url }} / {{ config.path }}</small>
           </div>
           <div class="actions sync-item-actions">
-            <button type="button" class="tool-btn tone-focus" :disabled="syncLoadingId === config.id" @click="loadSyncConfig(config)">
-              {{ syncLoadingId === config.id ? t('toolsPage.sync.loading') : t('toolsPage.sync.load') }}
+            <button
+              type="button"
+              class="tool-btn tone-focus"
+              :disabled="syncTestingId === config.id"
+              @click="testSavedSyncConfig(config)"
+            >
+              {{ syncTestingId === config.id ? t('toolsPage.sync.testing') : t('toolsPage.sync.testConnection') }}
             </button>
             <button type="button" class="tool-btn" @click="editSyncConfig(config)">{{ t('toolsPage.sync.edit') }}</button>
             <button type="button" class="tool-btn is-danger tone-focus" @click="deleteSyncConfig(config)">{{ t('toolsPage.sync.delete') }}</button>
@@ -177,13 +191,21 @@
           <strong>{{ t('toolsPage.sync.loadResultTitle') }}</strong>
           <button type="button" class="tool-btn tone-focus" @click="syncLoadResult = null">✕</button>
         </div>
-        <p v-if="syncLoadResult.urls.length === 0" class="empty">{{ t('toolsPage.sync.loadResultEmpty') }}</p>
-        <div v-else class="sync-load-result-body">
-          <div v-for="(url, index) in syncLoadResult.urls" :key="index" class="sync-url-row">
-            <code>{{ url }}</code>
-            <button type="button" class="tool-btn tone-focus" @click="copyText(url)">
-              <font-awesome-icon icon="fa-solid fa-clone" aria-hidden="true" />
-            </button>
+        <p class="sync-load-summary">
+          {{ t('toolsPage.sync.loadSuccess', {
+            created: syncLoadResult.created.length,
+            updated: syncLoadResult.updated.length,
+            skipped: syncLoadResult.skipped.length,
+          }) }}
+        </p>
+        <p class="sync-load-backup">
+          {{ t('toolsPage.sync.loadResultBackup', { name: syncLoadResult.backup, total: syncLoadResult.total }) }}
+        </p>
+        <div v-if="syncLoadResult.skipped.length > 0" class="sync-skipped">
+          <strong>{{ t('toolsPage.sync.loadResultSkipped') }}</strong>
+          <div v-for="item in syncLoadResult.skipped" :key="item.id" class="sync-skipped-row">
+            <code>{{ item.id }}</code>
+            <span>{{ item.reason }}</span>
           </div>
         </div>
       </div>
@@ -387,21 +409,48 @@ type SyncConfig = {
   updatedAt: number;
 };
 
+type SyncLoadResult = {
+  backup: string;
+  mode: string;
+  bytes: number;
+  total: number;
+  created: string[];
+  updated: string[];
+  skipped: Array<{ id: string; reason: string }>;
+};
+
+const DEFAULT_WEBDAV_URL = 'https://dav.jianguoyun.com/dav/';
+const DEFAULT_PATHS: Record<string, string> = {
+  bettbox: 'Bettbox',
+  flclash: 'FlClash',
+  v2rayng: 'V2RayNG',
+};
+const defaultPathFor = (category: string) => DEFAULT_PATHS[category] || '';
+
 const syncConfigs = ref<SyncConfig[]>([]);
 const syncShowForm = ref(false);
 const syncEditingId = ref<string | null>(null);
 const syncTesting = ref(false);
+const syncTestingId = ref<string | null>(null);
 const syncSaving = ref(false);
 const syncLoadingId = ref<string | null>(null);
-const syncLoadResult = ref<{ urls: string[]; files: Array<{ fileName: string; urlCount: number; urls: string[] }> } | null>(null);
+const syncLoadResult = ref<SyncLoadResult | null>(null);
 const syncForm = reactive({
   name: '',
   platform: 'webdav',
   category: 'bettbox',
-  url: '/dav/',
-  path: '',
+  url: DEFAULT_WEBDAV_URL,
+  path: DEFAULT_PATHS.bettbox,
   username: '',
   password: '',
+});
+
+// 切换配置类别时，如果路径仍是该类别的默认值，则跟随切换默认目录。
+watch(() => syncForm.category, (category, previous) => {
+  const previousDefault = defaultPathFor(previous);
+  if (!syncForm.path || syncForm.path === previousDefault) {
+    syncForm.path = defaultPathFor(category);
+  }
 });
 
 const categoryLabel = (category: string) => {
@@ -417,8 +466,8 @@ const resetSyncForm = () => {
   syncForm.name = '';
   syncForm.platform = 'webdav';
   syncForm.category = 'bettbox';
-  syncForm.url = '/dav/';
-  syncForm.path = '';
+  syncForm.url = DEFAULT_WEBDAV_URL;
+  syncForm.path = DEFAULT_PATHS.bettbox;
   syncForm.username = '';
   syncForm.password = '';
   syncEditingId.value = null;
@@ -461,13 +510,13 @@ const testSyncConnection = async () => {
     const response = await api.testCloudSyncConnection({
       platform: syncForm.platform,
       url: syncForm.url,
-      path: syncForm.path,
+      path: syncForm.path || defaultPathFor(syncForm.category),
       username: syncForm.username,
       password: syncForm.password,
     });
     const data = (response?.data as any)?.data;
     if (data?.ok) {
-      showNotify({ type: 'success', title: t('toolsPage.sync.testSuccess') });
+      showNotify({ type: 'success', title: t('toolsPage.sync.testSuccess'), content: data?.message || '' });
     } else {
       showNotify({ type: 'danger', title: t('toolsPage.sync.testFailed', { message: data?.message || 'Unknown error' }) });
     }
@@ -475,6 +524,24 @@ const testSyncConnection = async () => {
     notifyError(error);
   } finally {
     syncTesting.value = false;
+  }
+};
+
+const testSavedSyncConfig = async (config: SyncConfig) => {
+  if (syncTestingId.value) return;
+  syncTestingId.value = config.id;
+  try {
+    const response = await api.testCloudSyncConnectionById(config.id);
+    const data = (response?.data as any)?.data;
+    if (data?.ok) {
+      showNotify({ type: 'success', title: t('toolsPage.sync.testSuccess'), content: data?.message || '' });
+    } else {
+      showNotify({ type: 'danger', title: t('toolsPage.sync.testFailed', { message: data?.message || 'Unknown error' }) });
+    }
+  } catch (error) {
+    notifyError(error);
+  } finally {
+    syncTestingId.value = null;
   }
 };
 
@@ -488,6 +555,16 @@ const saveSyncConfig = async () => {
     showNotify({ type: 'danger', title: t('toolsPage.sync.urlRequired') });
     return;
   }
+  if (syncForm.category === 'bettbox') {
+    if (!syncForm.username.trim()) {
+      showNotify({ type: 'danger', title: t('toolsPage.sync.usernameRequired') });
+      return;
+    }
+    if (!syncForm.password) {
+      showNotify({ type: 'danger', title: t('toolsPage.sync.passwordRequired') });
+      return;
+    }
+  }
   syncSaving.value = true;
   try {
     const payload = {
@@ -495,7 +572,7 @@ const saveSyncConfig = async () => {
       platform: syncForm.platform,
       category: syncForm.category,
       url: syncForm.url,
-      path: syncForm.path || syncForm.category,
+      path: syncForm.path || defaultPathFor(syncForm.category),
       username: syncForm.username,
       password: syncForm.password,
     };
@@ -538,10 +615,24 @@ const loadSyncConfig = async (config: SyncConfig) => {
     const data = (response?.data as any)?.data;
     if (data) {
       syncLoadResult.value = {
-        urls: data.urls || [],
-        files: data.files || [],
+        backup: String(data.backup || ''),
+        mode: String(data.mode || ''),
+        bytes: Number(data.bytes || 0),
+        total: Number(data.total || 0),
+        created: Array.isArray(data.created) ? data.created : [],
+        updated: Array.isArray(data.updated) ? data.updated : [],
+        skipped: Array.isArray(data.skipped) ? data.skipped : [],
       };
-      showNotify({ type: 'success', title: t('toolsPage.sync.loadSuccess', { count: data.totalUrls || 0 }) });
+      // 加载会直接写入 sources，刷新订阅列表。
+      await useSubsStore().fetchSubsData();
+      showNotify({
+        type: 'success',
+        title: t('toolsPage.sync.loadSuccess', {
+          created: syncLoadResult.value.created.length,
+          updated: syncLoadResult.value.updated.length,
+          skipped: syncLoadResult.value.skipped.length,
+        }),
+      });
     }
   } catch (error) {
     notifyError(error);
@@ -1174,8 +1265,28 @@ textarea {
   margin-right: 0;
 }
 
+.sync-form-hint {
+  margin: -4px 0 12px;
+  color: var(--tone-ink-muted);
+  font-size: var(--tone-text-xs);
+  text-align: left;
+}
+
 .sync-list-header {
   margin-bottom: 12px;
+}
+
+.sync-item-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sync-load-btn {
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: var(--tone-text-xs);
 }
 
 .sync-list-item .sync-item-actions {
@@ -1188,6 +1299,7 @@ textarea {
   border: 1px solid var(--tone-border);
   border-radius: var(--tone-radius-md);
   background: var(--tone-bg-subtle);
+  text-align: left;
 }
 
 .sync-load-result-head {
@@ -1203,27 +1315,42 @@ textarea {
   font-weight: 600;
 }
 
-.sync-load-result-body {
+.sync-load-summary {
+  margin: 0 0 4px;
+  color: var(--tone-ink);
+  font-size: var(--tone-text-sm);
+}
+
+.sync-load-backup {
+  margin: 0;
+  color: var(--tone-ink-muted);
+  font-size: var(--tone-text-xs);
+}
+
+.sync-skipped {
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 300px;
-  overflow-y: auto;
 }
 
-.sync-url-row {
+.sync-skipped > strong {
+  color: var(--tone-ink-muted);
+  font-size: var(--tone-text-xs);
+  font-weight: 600;
+}
+
+.sync-skipped-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-size: var(--tone-text-xs);
+  color: var(--tone-ink-muted);
 }
 
-.sync-url-row code {
-  flex: 1;
-  min-width: 0;
+.sync-skipped-row code {
   color: var(--tone-ink);
   font-family: var(--tone-font-mono);
-  font-size: var(--tone-text-xs);
-  overflow-wrap: anywhere;
   user-select: all;
 }
 

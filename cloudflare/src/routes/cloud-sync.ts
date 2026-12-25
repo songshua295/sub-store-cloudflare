@@ -4,12 +4,16 @@ import {
   deleteCloudSyncConfig,
   getCloudSyncConfig,
   listCloudSyncConfigs,
+  listSources,
   upsertCloudSyncConfig,
+  upsertSource,
   type CloudSyncConfigRecord,
 } from "../lib/store";
+import type { SourceRecord } from "../types";
 import {
-  loadWebDAVSubscriptionUrls,
+  loadBettboxProfiles,
   testWebDAVConnection,
+  type BettboxProfileItem,
   type WebDAVConfig,
 } from "../lib/webdav";
 
@@ -51,6 +55,27 @@ const toApiRecordWithPassword = (record: CloudSyncConfigRecord) => ({
   password: record.password,
 });
 
+const toWebDAVConfig = (record: CloudSyncConfigRecord): WebDAVConfig => ({
+  url: record.url,
+  path: record.path,
+  username: record.username,
+  password: record.password,
+});
+
+/** 补全 http(s) 协议头，避免用户只填域名时请求失败。 */
+const normalizeUrl = (input: unknown): string => {
+  const raw = String(input || "").trim();
+  if (!raw) return "";
+  return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+};
+
+const validateConnectionFields = (config: { url: string; username: string; password: string }): string | null => {
+  if (!config.url) return "URL is required";
+  if (!config.username) return "Username is required";
+  if (!config.password) return "App password is required";
+  return null;
+};
+
 // GET /api/cloud-sync — list all configs
 cloudSyncRoutes.get("/", async (c) => {
   const configs = await listCloudSyncConfigs(c.env);
@@ -75,7 +100,7 @@ cloudSyncRoutes.post("/", async (c) => {
     name: String(body.name),
     platform: String(body.platform || "webdav") as CloudSyncConfigRecord["platform"],
     category: String(body.category || "bettbox") as CloudSyncConfigRecord["category"],
-    url: String(body.url || ""),
+    url: normalizeUrl(body.url),
     path: String(body.path || ""),
     username: String(body.username || ""),
     password: String(body.password || ""),
@@ -101,7 +126,7 @@ cloudSyncRoutes.patch("/:id", async (c) => {
     name: body.name ? String(body.name) : existing.name,
     platform: body.platform ? String(body.platform) as CloudSyncConfigRecord["platform"] : existing.platform,
     category: body.category ? String(body.category) as CloudSyncConfigRecord["category"] : existing.category,
-    url: body.url !== undefined ? String(body.url) : existing.url,
+    url: body.url !== undefined ? normalizeUrl(body.url) : existing.url,
     path: body.path !== undefined ? String(body.path) : existing.path,
     username: body.username !== undefined ? String(body.username) : existing.username,
     password: body.password !== undefined ? String(body.password) : existing.password,
@@ -132,12 +157,9 @@ cloudSyncRoutes.post("/:id/test", async (c) => {
     return failed(c, "Only WebDAV platform is currently supported for testing");
   }
 
-  const webdavConfig: WebDAVConfig = {
-    url: config.url,
-    path: config.path,
-    username: config.username,
-    password: config.password,
-  };
+  const webdavConfig = toWebDAVConfig(config);
+  const missing = validateConnectionFields(webdavConfig);
+  if (missing) return failed(c, missing);
 
   const result = await testWebDAVConnection(webdavConfig);
   return success(c, result);
@@ -153,17 +175,20 @@ cloudSyncRoutes.post("/test", async (c) => {
   }
 
   const webdavConfig: WebDAVConfig = {
-    url: String(body.url || ""),
+    url: normalizeUrl(body.url),
     path: String(body.path || ""),
     username: String(body.username || ""),
     password: String(body.password || ""),
   };
 
+  const missing = validateConnectionFields(webdavConfig);
+  if (missing) return failed(c, missing);
+
   const result = await testWebDAVConnection(webdavConfig);
   return success(c, result);
 });
 
-// POST /api/cloud-sync/:id/load — load subscription URLs from cloud storage
+// POST /api/cloud-sync/:id/load — read the latest Bettbox backup and sync subscriptions
 cloudSyncRoutes.post("/:id/load", async (c) => {
   const id = c.req.param("id");
   const config = await getCloudSyncConfig(c.env, id);
@@ -172,23 +197,87 @@ cloudSyncRoutes.post("/:id/load", async (c) => {
   if (config.platform !== "webdav") {
     return failed(c, "Only WebDAV platform is currently supported for loading");
   }
+  if (config.category !== "bettbox") {
+    return failed(c, "This config category is not supported yet");
+  }
 
-  const webdavConfig: WebDAVConfig = {
-    url: config.url,
-    path: config.path,
-    username: config.username,
-    password: config.password,
-  };
+  const webdavConfig = toWebDAVConfig(config);
+  const missing = validateConnectionFields(webdavConfig);
+  if (missing) return failed(c, missing);
 
   try {
-    const results = await loadWebDAVSubscriptionUrls(webdavConfig, config.category);
-    const allUrls = results.flatMap((r) => r.urls);
+    const loaded = await loadBettboxProfiles(webdavConfig);
+    const outcome = await syncBettboxSources(c.env, loaded.items);
     return success(c, {
-      files: results.map((r) => ({ fileName: r.fileName, urlCount: r.urls.length, urls: r.urls })),
-      totalUrls: allUrls.length,
-      urls: allUrls,
+      backup: loaded.backup,
+      mode: loaded.mode,
+      bytes: loaded.bytes,
+      total: loaded.items.length,
+      ...outcome,
     });
   } catch (error) {
     return failed(c, `Failed to load subscription URLs: ${error instanceof Error ? error.message : String(error)}`);
   }
 });
+
+/**
+ * 把 Bettbox 的 profiles 原生写入 sources（不经过 HTTP API）：
+ *  - 已存在同 id：更新名称 / URL / UA；
+ *  - URL 已被其他 id 占用：跳过；
+ *  - 其余：新建 remote source。
+ */
+async function syncBettboxSources(
+  env: SubStoreEnv,
+  items: BettboxProfileItem[],
+): Promise<{ created: string[]; updated: string[]; skipped: Array<{ id: string; reason: string }> }> {
+  const existingList = await listSources(env);
+  const byId = new Map<string, SourceRecord>();
+  const byUrl = new Map<string, SourceRecord>();
+  for (const source of existingList) {
+    byId.set(source.id, source);
+    if (source.url) byUrl.set(source.url, source);
+  }
+
+  const created: string[] = [];
+  const updated: string[] = [];
+  const skipped: Array<{ id: string; reason: string }> = [];
+
+  for (const item of items) {
+    const existing = byId.get(item.id);
+    if (existing) {
+      const meta: Record<string, unknown> = { ...(existing.meta || {}) };
+      if (item.ua) meta.ua = item.ua;
+      const source = await upsertSource(env, {
+        id: existing.id,
+        name: item.name,
+        url: item.url,
+        meta,
+      });
+      byId.set(source.id, source);
+      byUrl.set(source.url, source);
+      updated.push(source.id);
+      continue;
+    }
+
+    const urlOwner = byUrl.get(item.url);
+    if (urlOwner) {
+      skipped.push({ id: item.id, reason: `url already used by ${urlOwner.id}` });
+      continue;
+    }
+
+    const source = await upsertSource(env, {
+      id: item.id,
+      name: item.name,
+      type: "remote",
+      url: item.url,
+      enabled: true,
+      filters: [],
+      meta: item.ua ? { ua: item.ua } : {},
+    });
+    byId.set(source.id, source);
+    byUrl.set(source.url, source);
+    created.push(source.id);
+  }
+
+  return { created, updated, skipped };
+}
