@@ -440,21 +440,32 @@
           <p class="load-failed-desc">{{ $t('subPage.loadFailed.desc') }}</p>
         </template>
       </nut-empty>
-      <form class="load-failed-form" @submit.prevent="saveTokenAndRetry">
+      <!--
+        @touchmove.stop：阻止触摸事件冒泡到根容器的防橡皮筋拦截（那里会 preventDefault），
+        否则移动端手指在按钮上有轻微移动时 click 事件会被浏览器取消，导致点"保存并重试"无效
+      -->
+      <form
+        class="load-failed-form"
+        @touchmove.stop
+        @submit.prevent="saveTokenAndRetry"
+      >
         <label for="admin-token">{{ $t('subPage.loadFailed.tokenLabel') }}</label>
         <input
           id="admin-token"
           v-model="adminToken"
           type="password"
           autocomplete="current-password"
+          enterkeyhint="go"
           :placeholder="$t('subPage.loadFailed.tokenPlaceholder')"
           spellcheck="false"
         />
+        <!-- @click 双保险：部分移动端 WebView 对 form 内 submit 按钮的隐式提交有兼容问题；retryingToken 可防重复提交 -->
         <nut-button
           native-type="submit"
           type="primary"
           :loading="retryingToken"
           :disabled="retryingToken || !adminToken.trim()"
+          @click="saveTokenAndRetry"
         >
           {{ $t('subPage.loadFailed.saveAndRetry') }}
         </nut-button>

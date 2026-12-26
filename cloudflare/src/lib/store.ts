@@ -159,6 +159,11 @@ export async function getSource(env: SubStoreEnv, id: string) {
   return row ? sourceFromRow(row) : undefined;
 }
 
+export async function getSourceByName(env: SubStoreEnv, name: string) {
+  const row = await env.DB.prepare("SELECT * FROM sources WHERE name = ?").bind(name).first<SourceRow>();
+  return row ? sourceFromRow(row) : undefined;
+}
+
 export async function listCollections(env: SubStoreEnv) {
   const rows = await env.DB.prepare("SELECT * FROM collections ORDER BY created_at ASC").all<CollectionRow>();
   return rows.results.map(collectionFromRow);
@@ -234,6 +239,11 @@ function collectionUpsertStatement(env: SubStoreEnv, collection: CollectionRecor
 
 export async function getCollection(env: SubStoreEnv, id: string) {
   const row = await env.DB.prepare("SELECT * FROM collections WHERE id = ?").bind(id).first<CollectionRow>();
+  return row ? collectionFromRow(row) : undefined;
+}
+
+export async function getCollectionByName(env: SubStoreEnv, name: string) {
+  const row = await env.DB.prepare("SELECT * FROM collections WHERE name = ?").bind(name).first<CollectionRow>();
   return row ? collectionFromRow(row) : undefined;
 }
 
