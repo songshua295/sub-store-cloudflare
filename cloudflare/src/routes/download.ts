@@ -87,7 +87,10 @@ async function renderDownload(
     });
     setResponseHeader(headers, "subscription-userinfo", result.metadata.subscriptionUserinfo);
     setResponseHeader(headers, "profile-web-page-url", result.metadata.profileWebPageUrl);
-    setResponseHeader(headers, "content-disposition", result.metadata.contentDisposition);
+    // Content-Disposition 决定多数客户端（Mihomo Party/Stash/Shadowrocket 等）导入时的默认名称。
+    // 聚合的子订阅 metadata 里可能带第一个子订阅的文件名，导致组合订阅被命名成子订阅名，
+    // 因此这里统一用当前订阅/组合自己设置的名称生成，与一键导入链接的 name 参数保持一致。
+    setResponseHeader(headers, "content-disposition", buildContentDisposition(options.collection?.name || options.source?.name || ""));
     setResponseHeader(headers, "x-sub-store-cache", result.metadata.cacheStatus);
     return new Response(result.body, { headers });
   } catch (error) {
@@ -97,6 +100,14 @@ async function renderDownload(
 
 function setResponseHeader(headers: Headers, name: string, value: string | undefined) {
   if (value && !/[\r\n]/.test(value)) headers.set(name, value);
+}
+
+function buildContentDisposition(name: string) {
+  const safeName = Array.from(name.trim().replace(/[\u0000-\u001f\u007f"\\/;]/g, "_")).slice(0, 120).join("").trim();
+  if (!safeName) return undefined;
+  const fallback = safeName.replace(/[^a-zA-Z0-9._() -]/g, "_");
+  const encoded = encodeURIComponent(safeName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
 type TemporarySourceOverride = {

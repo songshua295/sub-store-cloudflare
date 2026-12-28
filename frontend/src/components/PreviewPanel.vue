@@ -196,7 +196,8 @@
     let copiedUrl: string;
     try {
       const link = await getRealLink(path);
-      copiedUrl = link.importUrl || link.url;
+      // 复制的是订阅格式链接（https://...），导入协议链接（clash:// 等）只由一键导入按钮使用
+      copiedUrl = link.url;
     } catch (e) {
       notifyLinkFailed(e);
       return;

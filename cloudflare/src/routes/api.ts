@@ -978,7 +978,23 @@ async function fetchFlowHeaders(input: FlowRequest) {
     const headerFlow = response.headers.get("subscription-userinfo");
     const appUrl = response.headers.get("profile-web-page-url");
     const planName = response.headers.get("profile-title") || response.headers.get("plan-name");
-    const body = await readResponseText(response, MAX_FLOW_RESPONSE_BYTES, "Flow response");
+    const contentLength = Number(response.headers.get("content-length"));
+    if (!headerFlow && !Number.isNaN(contentLength) && contentLength > MAX_FLOW_RESPONSE_BYTES) {
+      // 订阅文件可能很大（如完整 mihomo.yaml），响应体超过 64 KiB 时不读正文，只保留 header 里的流量信息
+      return [appUrl ? `app_url=${encodeURIComponent(appUrl)}` : undefined, planName ? `plan_name=${encodeURIComponent(planName)}` : undefined]
+        .filter(Boolean)
+        .join("; ");
+    }
+
+    let body: string;
+    try {
+      body = await readResponseText(response, MAX_FLOW_RESPONSE_BYTES, "Flow response");
+    } catch {
+      // 流式读取途中超限（无 content-length 或对方虚报），同样只保留 header 信息
+      return [appUrl ? `app_url=${encodeURIComponent(appUrl)}` : undefined, planName ? `plan_name=${encodeURIComponent(planName)}` : undefined]
+        .filter(Boolean)
+        .join("; ");
+    }
     return [
       headerFlow,
       /(?:^|[;\n\r ])upload=/.test(body) ? body : undefined,
