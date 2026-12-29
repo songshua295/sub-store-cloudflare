@@ -29,6 +29,10 @@ export type BettboxProfileItem = {
   ua?: string;
   /** 备份 zip 中 profiles/<id> 文件的原始内容；缺失时同步阶段会跳过并说明原因 */
   content?: string;
+  /** config.json subscriptionInfo 转换而来的流量串（upload/download/total/expire，秒级时间戳） */
+  subUserinfo?: string;
+  /** subscriptionInfo.expire（秒级时间戳），用于首次自动停用日期 */
+  expire?: number;
 };
 
 export type WebDAVConnectionResult = {
@@ -324,6 +328,11 @@ async function collectProfileItems(
   return items;
 }
 
+/** 非负有限整数才视为有效数值，其余（缺省/字符串/负数）按缺省处理。 */
+function numericField(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : undefined;
+}
+
 /** 从 config.json 的 profiles[] 提取订阅元数据；内容一律来自 profiles/<id> 文件，url 仅作过滤参考。 */
 export function parseBettboxProfiles(data: unknown): BettboxProfileItem[] {
   const profiles = (data as { profiles?: unknown } | null)?.profiles;
@@ -345,7 +354,25 @@ export function parseBettboxProfiles(data: unknown): BettboxProfileItem[] {
     if (seen.has(id.toLowerCase())) continue;
     seen.add(id.toLowerCase());
     const ua = String(record.userAgent || "").trim();
-    items.push({ id, name, url, ua: ua || undefined });
+    const info = record.subscriptionInfo;
+    let subUserinfo: string | undefined;
+    let expire: number | undefined;
+    if (info && typeof info === "object" && !Array.isArray(info)) {
+      const fields = info as Record<string, unknown>;
+      const upload = numericField(fields.upload);
+      const download = numericField(fields.download);
+      const total = numericField(fields.total);
+      expire = numericField(fields.expire);
+      // 与订阅响应头 subscription-userinfo 相同的格式，供 flow 接口与前端流量展示直接使用
+      const parts = [
+        upload !== undefined ? `upload=${upload}` : undefined,
+        download !== undefined ? `download=${download}` : undefined,
+        total !== undefined ? `total=${total}` : undefined,
+        expire !== undefined ? `expire=${expire}` : undefined,
+      ].filter(Boolean);
+      if (parts.length > 0) subUserinfo = parts.join("; ");
+    }
+    items.push({ id, name, url, ua: ua || undefined, subUserinfo, expire });
   }
   return items;
 }

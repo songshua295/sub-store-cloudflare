@@ -249,6 +249,18 @@ async function syncBettboxSources(
       continue;
     }
 
+    // 备份里的 subscriptionInfo 是同步时刻的流量快照，写入 meta.subUserinfo 供流量展示使用；
+    // 首次拿到到期时间时同步写入「到期 + 1 天」的停用日期（与 flow 接口的自动停用规则一致）
+    const buildMeta = (base?: Record<string, unknown>) => {
+      const meta: Record<string, unknown> = { ...(base || {}) };
+      if (item.subUserinfo) meta.subUserinfo = item.subUserinfo;
+      if (meta.autoDisableApplied !== true && meta.disabledUntil === undefined && typeof item.expire === "number" && item.expire > 0) {
+        meta.disabledUntil = Math.trunc((item.expire + 24 * 60 * 60) * 1000);
+        meta.autoDisableApplied = true;
+      }
+      return meta;
+    };
+
     const existing = byId.get(item.id.toLowerCase());
     if (existing) {
       const source = await upsertSource(env, {
@@ -257,6 +269,7 @@ async function syncBettboxSources(
         type: "local",
         content: item.content,
         url: "",
+        meta: buildMeta(existing.meta),
       });
       byId.set(source.id.toLowerCase(), source);
       updated.push(source.id);
@@ -270,7 +283,7 @@ async function syncBettboxSources(
       content: item.content,
       enabled: true,
       filters: [],
-      meta: {},
+      meta: buildMeta(),
     });
     byId.set(source.id.toLowerCase(), source);
     created.push(source.id);
