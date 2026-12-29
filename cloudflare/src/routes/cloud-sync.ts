@@ -216,18 +216,18 @@ cloudSyncRoutes.post("/:id/load", async (c) => {
       ...outcome,
     });
   } catch (error) {
-    return failed(c, `Failed to load subscription URLs: ${error instanceof Error ? error.message : String(error)}`);
+    return failed(c, `Failed to load Bettbox backup: ${error instanceof Error ? error.message : String(error)}`);
   }
 });
 
 /**
  * 把 Bettbox 的 profiles 原生写入 sources（不经过 HTTP API）。
  *
- * 以 URL 作为唯一判断依据：
- *  - URL 已存在：直接跳过（不再按 id 覆盖）；
- *  - URL 不存在且 profile id 空闲：新建 remote source；
- *  - URL 不存在但 profile id 已被占用（说明同一个配置换了订阅地址）：
- *    更新原记录的 URL，避免同 id 冲突或留下失效的旧地址。
+ * 内容一律来自备份 zip 内的 profiles/<id> 文件，订阅以本地类型写入，
+ * 不再保存/使用远程订阅 URL。以 profile id 作为唯一判断依据：
+ *  - id 已存在：更新名称与本地内容（清空旧 URL，避免残留远程地址）；
+ *  - id 不存在：新建 local source；
+ *  - 备份里缺少 profiles/<id> 文件：跳过并说明原因。
  */
 async function syncBettboxSources(
   env: SubStoreEnv,
@@ -235,10 +235,8 @@ async function syncBettboxSources(
 ): Promise<{ created: string[]; updated: string[]; skipped: Array<{ id: string; reason: string }> }> {
   const existingList = await listSources(env);
   const byId = new Map<string, SourceRecord>();
-  const byUrl = new Map<string, SourceRecord>();
   for (const source of existingList) {
-    byId.set(source.id, source);
-    if (source.url) byUrl.set(source.url, source);
+    byId.set(source.id.toLowerCase(), source);
   }
 
   const created: string[] = [];
@@ -246,26 +244,21 @@ async function syncBettboxSources(
   const skipped: Array<{ id: string; reason: string }> = [];
 
   for (const item of items) {
-    // URL 已存在：无论 id 是否相同都跳过，避免重复订阅。
-    const urlOwner = byUrl.get(item.url);
-    if (urlOwner) {
-      skipped.push({ id: item.id, reason: `URL 已存在（${urlOwner.id}）` });
+    if (!item.content || !item.content.trim()) {
+      skipped.push({ id: item.id, reason: `备份中缺少 profiles/${item.id} 配置文件` });
       continue;
     }
 
-    // profile id 已被占用但 URL 不同：视为同一个配置更换了订阅地址。
-    const existing = byId.get(item.id);
+    const existing = byId.get(item.id.toLowerCase());
     if (existing) {
-      const meta: Record<string, unknown> = { ...(existing.meta || {}) };
-      if (item.ua) meta.ua = item.ua;
       const source = await upsertSource(env, {
         id: existing.id,
         name: item.name,
-        url: item.url,
-        meta,
+        type: "local",
+        content: item.content,
+        url: "",
       });
-      byId.set(source.id, source);
-      byUrl.set(source.url, source);
+      byId.set(source.id.toLowerCase(), source);
       updated.push(source.id);
       continue;
     }
@@ -273,14 +266,13 @@ async function syncBettboxSources(
     const source = await upsertSource(env, {
       id: item.id,
       name: item.name,
-      type: "remote",
-      url: item.url,
+      type: "local",
+      content: item.content,
       enabled: true,
       filters: [],
-      meta: item.ua ? { ua: item.ua } : {},
+      meta: {},
     });
-    byId.set(source.id, source);
-    byUrl.set(source.url, source);
+    byId.set(source.id.toLowerCase(), source);
     created.push(source.id);
   }
 

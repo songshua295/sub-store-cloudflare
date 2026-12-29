@@ -27,6 +27,8 @@ export type BettboxProfileItem = {
   name: string;
   url: string;
   ua?: string;
+  /** 备份 zip 中 profiles/<id> 文件的原始内容；缺失时同步阶段会跳过并说明原因 */
+  content?: string;
 };
 
 export type WebDAVConnectionResult = {
@@ -245,7 +247,8 @@ export async function testWebDAVConnection(config: WebDAVConfig): Promise<WebDAV
 }
 
 /**
- * 读取最新 Bettbox 备份中的 config.json 并解析 profiles。
+ * 读取最新 Bettbox 备份：config.json 提供 profiles 元数据，
+ * 每个订阅的节点内容直接取自 zip 内 profiles/<id> 文件（不使用订阅 URL 拉取）。
  */
 export async function loadBettboxProfiles(config: WebDAVConfig): Promise<BettboxLoadResult> {
   const backups = await listWebDAVBackupFiles(config);
@@ -256,54 +259,73 @@ export async function loadBettboxProfiles(config: WebDAVConfig): Promise<Bettbox
   const latest = backups[0];
   const zipUrl = `${directoryUrl(config)}${encodeURIComponent(latest.name)}`;
 
-  let configBytes: Uint8Array | undefined;
-  let mode: "range" | "full" = "range";
-  let bytes = 0;
-
+  // Range 模式：建立一次 zip 索引，按需读取 config.json 与 profiles/<id>
   try {
-    const ranged = await readZipEntryViaRanges(config, zipUrl, "config.json");
-    if (ranged) {
-      configBytes = ranged.data;
-      bytes = ranged.bytes;
+    const index = await openZipIndex(config, zipUrl);
+    if (index) {
+      const configBytes = await index.read("config.json");
+      if (configBytes) {
+        const parsed = parseConfigJson(configBytes);
+        const items = await collectProfileItems(parsed, async (id) => {
+          const entryName = matchProfileEntry(index.entries, id);
+          if (!entryName) return undefined;
+          const data = await index.read(entryName);
+          return data ? new TextDecoder().decode(data) : undefined;
+        });
+        return { backup: latest.name, mode: "range", bytes: index.stats.bytes, items };
+      }
     }
   } catch {
-    // Range 不被支持或解析失败时回退整包下载。
-    configBytes = undefined;
+    // Range 不被支持或读取失败时回退整包下载。
   }
 
-  if (!configBytes) {
-    mode = "full";
-    const response = await davRequest(zipUrl, config, { maxBytes: MAX_DOWNLOAD_BYTES });
-    const auth = authError(response.status);
-    if (auth) throw auth;
-    if (response.status !== 200) {
-      throw new WebDAVError(`下载备份失败：HTTP ${response.status} ${response.statusText}`, 502);
-    }
-    configBytes = await readZipEntryFromBuffer(new Uint8Array(response.buffer), "config.json");
-    bytes = response.buffer.byteLength;
+  // 整包模式
+  const response = await davRequest(zipUrl, config, { maxBytes: MAX_DOWNLOAD_BYTES });
+  const auth = authError(response.status);
+  if (auth) throw auth;
+  if (response.status !== 200) {
+    throw new WebDAVError(`下载备份失败：HTTP ${response.status} ${response.statusText}`, 502);
   }
-
+  const zip = new Uint8Array(response.buffer);
+  const index = openZipFromBuffer(zip);
+  const configBytes = index ? await index.read("config.json") : undefined;
   if (!configBytes) {
     throw new WebDAVError("备份 zip 中没有 config.json", 404);
   }
+  const parsed = parseConfigJson(configBytes);
+  const items = await collectProfileItems(parsed, async (id) => {
+    const entryName = matchProfileEntry(index?.entries || new Map(), id);
+    if (!entryName || !index) return undefined;
+    const data = await index.read(entryName);
+    return data ? new TextDecoder().decode(data) : undefined;
+  });
+  return { backup: latest.name, mode: "full", bytes: response.buffer.byteLength, items };
+}
 
-  let parsed: unknown;
+function parseConfigJson(configBytes: Uint8Array): unknown {
   try {
-    parsed = JSON.parse(new TextDecoder().decode(configBytes));
+    return JSON.parse(new TextDecoder().decode(configBytes));
   } catch {
     throw new WebDAVError("config.json 解析失败", 400);
   }
-
-  return {
-    backup: latest.name,
-    mode,
-    bytes,
-    items: parseBettboxProfiles(parsed),
-  };
 }
 
-/** 从 config.json 的 profiles[] 提取订阅信息，过滤本地与 substore 链接。 */
-export function parseBettboxProfiles(data: unknown, includeLocal = false): BettboxProfileItem[] {
+/** 逐个 profile 读取 profiles/<id> 文件内容，读到内容才保留该订阅。 */
+async function collectProfileItems(
+  parsed: unknown,
+  readContent: (id: string) => Promise<string | undefined>,
+): Promise<BettboxProfileItem[]> {
+  const baseItems = parseBettboxProfiles(parsed);
+  const items: BettboxProfileItem[] = [];
+  for (const item of baseItems) {
+    const content = await readContent(item.id);
+    if (content && content.trim()) items.push({ ...item, content });
+  }
+  return items;
+}
+
+/** 从 config.json 的 profiles[] 提取订阅元数据；内容一律来自 profiles/<id> 文件，url 仅作过滤参考。 */
+export function parseBettboxProfiles(data: unknown): BettboxProfileItem[] {
   const profiles = (data as { profiles?: unknown } | null)?.profiles;
   if (!Array.isArray(profiles)) {
     throw new WebDAVError("config.json 格式错误：未找到 profiles 数组", 400);
@@ -317,19 +339,24 @@ export function parseBettboxProfiles(data: unknown, includeLocal = false): Bettb
     const url = String(record.url || "").trim();
     const name = String(record.label || "").trim();
     const id = String(record.id || "").trim();
-    if (!url || !name || !id) continue;
-    if (!/^https?:\/\//i.test(url)) continue;
+    if (!name || !id) continue;
+    // substore 链接会造成自引用循环，一律跳过
     if (url.toLowerCase().includes("substore")) continue;
-    if (!includeLocal && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(url)) continue;
-    if (seen.has(id)) continue;
-    seen.add(id);
+    if (seen.has(id.toLowerCase())) continue;
+    seen.add(id.toLowerCase());
     const ua = String(record.userAgent || "").trim();
     items.push({ id, name, url, ua: ua || undefined });
   }
   return items;
 }
 
-// ---------- zip 局部读取（Range） ----------
+// ---------- zip 局部读取（Range 索引 + 整包缓冲） ----------
+
+type ZipIndex = {
+  entries: Map<string, ZipEntry>;
+  stats: { bytes: number };
+  read(name: string): Promise<Uint8Array | undefined>;
+};
 
 async function rangedFetch(config: WebDAVConfig, url: string, range: string): Promise<Uint8Array | undefined> {
   const response = await davRequest(url, config, { headers: { Range: range } });
@@ -339,21 +366,21 @@ async function rangedFetch(config: WebDAVConfig, url: string, range: string): Pr
   return new Uint8Array(response.buffer);
 }
 
-async function readZipEntryViaRanges(
-  config: WebDAVConfig,
-  url: string,
-  entryName: string,
-): Promise<{ data: Uint8Array; bytes: number } | undefined> {
-  let bytes = 0;
+/**
+ * 通过 HTTP Range 建立 zip 索引（EOCD + 中央目录只拉一次），
+ * 之后可按需读取任意条目（local header + 数据共 2 个请求/条目）。
+ */
+async function openZipIndex(config: WebDAVConfig, url: string): Promise<ZipIndex | undefined> {
+  const stats = { bytes: 0 };
 
   let tail = await rangedFetch(config, url, "bytes=-1024");
   if (!tail) return undefined;
-  bytes += tail.length;
+  stats.bytes += tail.length;
   let eocd = parseEocd(tail);
   if (!eocd) {
     tail = await rangedFetch(config, url, "bytes=-65536");
     if (!tail) return undefined;
-    bytes += tail.length;
+    stats.bytes += tail.length;
     eocd = parseEocd(tail);
     if (!eocd) return undefined;
   }
@@ -363,30 +390,49 @@ async function readZipEntryViaRanges(
 
   const cd = await rangedFetch(config, url, `bytes=${cdOffset}-${cdOffset + cdSize - 1}`);
   if (!cd) return undefined;
-  bytes += cd.length;
+  stats.bytes += cd.length;
 
-  const entry = parseCentralDirectory(cd).get(entryName);
-  if (!entry) return undefined;
-  if (entry[2] > MAX_ENTRY_BYTES) return undefined;
+  const entries = parseCentralDirectory(cd);
+  if (entries.size === 0) return undefined;
 
-  const localHeader = await rangedFetch(config, url, `bytes=${entry[3]}-${entry[3] + 29}`);
+  return {
+    entries,
+    stats,
+    async read(name: string) {
+      const entry = entries.get(name);
+      if (!entry) return undefined;
+      const data = await readIndexedEntry(config, url, entry, stats);
+      return data;
+    },
+  };
+}
+
+/** 读取单个索引条目：local header（30 字节）→ 数据段 → 解压。 */
+async function readIndexedEntry(
+  config: WebDAVConfig,
+  url: string,
+  entry: ZipEntry,
+  stats: { bytes: number },
+): Promise<Uint8Array | undefined> {
+  const [, compressedSize, uncompressedSize, localOffset] = entry;
+  if (uncompressedSize > MAX_ENTRY_BYTES) return undefined;
+
+  const localHeader = await rangedFetch(config, url, `bytes=${localOffset}-${localOffset + 29}`);
   if (!localHeader) return undefined;
-  bytes += localHeader.length;
+  stats.bytes += localHeader.length;
   if (localHeader.length < 30 || localHeader[0] !== 0x50 || localHeader[1] !== 0x4b
     || localHeader[2] !== 0x03 || localHeader[3] !== 0x04) return undefined;
 
   const headerView = new DataView(localHeader.buffer, localHeader.byteOffset, localHeader.byteLength);
   const fnLen = headerView.getUint16(26, true);
   const exLen = headerView.getUint16(28, true);
-  const dataStart = entry[3] + 30 + fnLen + exLen;
+  const dataStart = localOffset + 30 + fnLen + exLen;
 
-  const blob = await rangedFetch(config, url, `bytes=${dataStart}-${dataStart + entry[1] - 1}`);
+  const blob = await rangedFetch(config, url, `bytes=${dataStart}-${dataStart + compressedSize - 1}`);
   if (!blob) return undefined;
-  bytes += blob.length;
+  stats.bytes += blob.length;
 
-  const data = await extractZipEntry(blob, entry);
-  if (!data) return undefined;
-  return { data, bytes };
+  return extractZipEntry(blob, entry);
 }
 
 function parseEocd(tail: Uint8Array): { cdSize: number; cdOffset: number } | undefined {
@@ -426,25 +472,52 @@ function parseCentralDirectory(cd: Uint8Array): Map<string, ZipEntry> {
   return result;
 }
 
-async function readZipEntryFromBuffer(zip: Uint8Array, entryName: string): Promise<Uint8Array | undefined> {
+/** 从整包缓冲建立 zip 索引。 */
+export function openZipFromBuffer(zip: Uint8Array): ZipIndex | undefined {
   const tail = zip.subarray(Math.max(0, zip.length - 65536));
   const eocd = parseEocd(tail);
   if (!eocd) return undefined;
   const cd = zip.subarray(eocd.cdOffset, eocd.cdOffset + eocd.cdSize);
-  const entry = parseCentralDirectory(cd).get(entryName);
-  if (!entry) return undefined;
-  if (entry[2] > MAX_ENTRY_BYTES) return undefined;
+  const entries = parseCentralDirectory(cd);
+  if (entries.size === 0) return undefined;
 
-  const localOffset = entry[3];
-  if (localOffset + 30 > zip.length) return undefined;
-  if (zip[localOffset] !== 0x50 || zip[localOffset + 1] !== 0x4b
-    || zip[localOffset + 2] !== 0x03 || zip[localOffset + 3] !== 0x04) return undefined;
-  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
-  const fnLen = view.getUint16(localOffset + 26, true);
-  const exLen = view.getUint16(localOffset + 28, true);
-  const dataStart = localOffset + 30 + fnLen + exLen;
-  const blob = zip.subarray(dataStart, dataStart + entry[1]);
-  return extractZipEntry(blob, entry);
+  return {
+    entries,
+    stats: { bytes: zip.length },
+    async read(name: string) {
+      const entry = entries.get(name);
+      if (!entry) return undefined;
+      if (entry[2] > MAX_ENTRY_BYTES) return undefined;
+
+      const localOffset = entry[3];
+      if (localOffset + 30 > zip.length) return undefined;
+      if (zip[localOffset] !== 0x50 || zip[localOffset + 1] !== 0x4b
+        || zip[localOffset + 2] !== 0x03 || zip[localOffset + 3] !== 0x04) return undefined;
+      const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+      const fnLen = view.getUint16(localOffset + 26, true);
+      const exLen = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + fnLen + exLen;
+      const blob = zip.subarray(dataStart, dataStart + entry[1]);
+      return extractZipEntry(blob, entry);
+    },
+  };
+}
+
+/** 匹配 profiles/<id> 配置文件：先精确名，再按「去扩展名的文件名 = id」匹配。 */
+export function matchProfileEntry(entries: Map<string, ZipEntry>, id: string): string | undefined {
+  const lower = id.toLowerCase();
+  for (const name of entries.keys()) {
+    if (!name.toLowerCase().startsWith("profiles/")) continue;
+    const base = name.slice(name.lastIndexOf("/") + 1);
+    if (base.toLowerCase() === lower) return name;
+  }
+  for (const name of entries.keys()) {
+    if (!name.toLowerCase().startsWith("profiles/")) continue;
+    const base = name.slice(name.lastIndexOf("/") + 1);
+    const stem = base.replace(/\.[^.]+$/, "").toLowerCase();
+    if (stem === lower) return name;
+  }
+  return undefined;
 }
 
 async function extractZipEntry(blob: Uint8Array, entry: ZipEntry): Promise<Uint8Array | undefined> {
