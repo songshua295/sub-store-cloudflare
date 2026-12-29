@@ -223,10 +223,10 @@ cloudSyncRoutes.post("/:id/load", async (c) => {
 /**
  * 把 Bettbox 的 profiles 原生写入 sources（不经过 HTTP API）。
  *
- * 内容一律来自备份 zip 内的 profiles/<id> 文件，订阅以本地类型写入，
- * 不再保存/使用远程订阅 URL。以 profile id 作为唯一判断依据：
- *  - id 已存在：更新名称与本地内容（清空旧 URL，避免残留远程地址）；
- *  - id 不存在：新建 local source；
+ * 内容来自备份 zip 内的 profiles/<id> 文件；config.json 里的订阅 url 一并保存。
+ * 以 profile id 作为唯一判断依据，覆盖只更新数据、不改变类型：
+ *  - id 已存在：覆盖名称、本地内容与 url（remote/local 类型保持用户已选状态）；
+ *  - id 不存在：新建 local source（带 url 备用）；
  *  - 备份里缺少 profiles/<id> 文件：跳过并说明原因。
  */
 async function syncBettboxSources(
@@ -263,12 +263,13 @@ async function syncBettboxSources(
 
     const existing = byId.get(item.id.toLowerCase());
     if (existing) {
+      // 覆盖数据但不覆盖类型：用户可能已把订阅切换成 remote，同步时保持原类型
       const source = await upsertSource(env, {
         id: existing.id,
         name: item.name,
-        type: "local",
+        type: existing.type === "local" ? "local" : "remote",
         content: item.content,
-        url: "",
+        url: item.url || "",
         meta: buildMeta(existing.meta),
       });
       byId.set(source.id.toLowerCase(), source);
@@ -281,6 +282,7 @@ async function syncBettboxSources(
       name: item.name,
       type: "local",
       content: item.content,
+      url: item.url || "",
       enabled: true,
       filters: [],
       meta: buildMeta(),
