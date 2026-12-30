@@ -439,7 +439,8 @@ export default {
           label: "包含的订阅源",
           empty: "请先创建订阅源，再使用组合订阅功能",
           none: "未选择",
-          allEnabled: "全部已启用订阅源"
+          allEnabled: "全部已启用订阅源",
+          missing: "已删除"
         },
         content: {
           label: "内容",

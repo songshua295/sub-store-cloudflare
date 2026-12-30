@@ -214,14 +214,9 @@ apiRoutes.patch("/sources/:name", async (c) => {
 apiRoutes.delete("/sources/:name", async (c) => {
   const existing = await getSource(c.env, c.req.param("name"));
   if (!existing) return failed(c, "Source not found", 404);
+  // 删除不再要求先移除组合订阅里的引用：引用保留（悬空），
+  // 聚合时自动跳过失效引用；回收站恢复后 id 不变，引用自动复活。
   const referencingCollections = (await listCollections(c.env)).filter((collection) => collection.sourceIds.includes(existing.id));
-  if (referencingCollections.length > 0 && c.req.query("mode") !== "force") {
-    return failed(c, `Source is used by collections: ${referencingCollections.map((collection) => collection.name).join(", ")}`, 409);
-  }
-  // 强制删除：先把这些组合订阅里对该订阅的引用移除，再删除订阅本身
-  for (const collection of referencingCollections) {
-    await upsertCollection(c.env, { ...collection, sourceIds: collection.sourceIds.filter((id) => id !== existing.id) });
-  }
   await archiveAndDeleteResource(
     c.env,
     "source",

@@ -439,7 +439,8 @@ export default {
           label: "Included sources",
           empty: "Create a source before creating a collection",
           none: "None",
-          allEnabled: "All enabled sources"
+          allEnabled: "All enabled sources",
+          missing: "deleted"
         },
         content: {
           label: "Content",

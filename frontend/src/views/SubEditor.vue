@@ -784,8 +784,8 @@ const selectedSubs = computed(() => {
   }
     return `: ${subscriptions.map((name) => {
       const sub = subsStore.getOneSub(name);
-      if(!sub) form.subscriptions = form.subscriptions.filter((n) => n !== name);
-      return sub?.displayName || sub?.["display-name"] || sub?.name || `${name}(🚫)`;
+      // 失效引用（订阅已删除但组合订阅仍保留）灰显标注，保存时保留以便恢复订阅后自动复用
+      return sub ? (sub.displayName || sub?.["display-name"] || sub.name) : `${name}(${t(`editorPage.subConfig.basic.subscriptions.missing`)})`;
     }).join(', ')}`
   });
 const selectedSubsDisplay = computed(() => selectedSubs.value.replace(/^:\s*/, ""));
