@@ -198,6 +198,73 @@ describe("Worker and D1 integration", () => {
     expect(body).toContain("All Node B");
   });
 
+  it("includes tag-matched sources in collections via relatedTags", async () => {
+    // 两个带标签的订阅 + 一个不带标签的订阅
+    for (const [id, nodeName, tag] of [
+      ["tagged-hk", "Tagged HK Node", "hk"],
+      ["tagged-jp", "Tagged JP Node", "jp"],
+      ["untagged-plain", "Untagged Plain Node", undefined],
+    ] as const) {
+      const response = await workerRequest("/api/sources", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id,
+          name: id,
+          type: "local",
+          content: `trojan://password@example.com:443#${encodeURIComponent(nodeName)}`,
+          enabled: true,
+          ...(tag ? { meta: { tag: [tag] } } : {}),
+        }),
+      });
+      expect(response.status).toBe(200);
+    }
+
+    // 只显式引用 jp 订阅，关联标签 hk 应自动并入 hk 订阅而不含未打标签订阅
+    const collection = await workerRequest("/api/collections", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "related-tags-collection",
+        name: "Related Tags Collection",
+        sourceIds: ["tagged-jp"],
+        templateId: "mihomo-basic",
+        enabled: true,
+        meta: { relatedTags: ["hk"] },
+      }),
+    });
+    expect(collection.status).toBe(200);
+    expect(getPath(await jsonObject(collection), "data", "meta", "relatedTags")).toEqual(["hk"]);
+
+    const download = await workerRequest(`/download/collection/related-tags-collection/json/${DOWNLOAD_TOKEN}`, {}, false);
+    expect(download.status).toBe(200);
+    const body = await download.text();
+    expect(body).toContain("Tagged JP Node");
+    expect(body).toContain("Tagged HK Node");
+    expect(body).not.toContain("Untagged Plain Node");
+
+    // 预览链路与下载一致
+    const preview = await workerRequest("/api/preview/collection", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "related-tags-collection",
+        name: "Related Tags Collection",
+        sourceIds: ["tagged-jp"],
+        templateId: "mihomo-basic",
+        meta: { relatedTags: ["hk"] },
+      }),
+    });
+    expect(preview.status).toBe(200);
+    const previewBody = JSON.stringify(await jsonObject(preview));
+    expect(previewBody).toContain("Tagged HK Node");
+
+    // 清理，避免影响其他用例的「全部启用订阅」判断
+    for (const id of ["tagged-hk", "tagged-jp", "untagged-plain", "related-tags-collection"]) {
+      await workerRequest(`/api/${id === "related-tags-collection" ? "collections" : "sources"}/${id}`, { method: "DELETE" });
+    }
+  });
+
   it("rejects invalid and duplicate record ids", async () => {
     const invalid = await workerRequest("/api/sources", {
       method: "POST",

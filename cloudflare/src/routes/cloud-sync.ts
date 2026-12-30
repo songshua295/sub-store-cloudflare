@@ -188,7 +188,8 @@ cloudSyncRoutes.post("/test", async (c) => {
   return success(c, result);
 });
 
-// POST /api/cloud-sync/:id/load — read the latest Bettbox backup and sync subscriptions
+// POST /api/cloud-sync/:id/load — read the latest backup and sync subscriptions.
+// Body 可选 { category, path }：加载页可独立选择配置类别与路径，未传时用配置自身默认值。
 cloudSyncRoutes.post("/:id/load", async (c) => {
   const id = c.req.param("id");
   const config = await getCloudSyncConfig(c.env, id);
@@ -197,17 +198,22 @@ cloudSyncRoutes.post("/:id/load", async (c) => {
   if (config.platform !== "webdav") {
     return failed(c, "Only WebDAV platform is currently supported for loading");
   }
-  if (config.category !== "bettbox") {
+
+  const body = (await c.req.json<Record<string, unknown>>().catch(() => ({}))) as Record<string, unknown>;
+  const category = VALID_CATEGORIES.has(String(body?.category)) ? String(body.category) : config.category;
+  const path = typeof body?.path === "string" && body.path.trim() ? body.path.trim() : config.path;
+
+  if (category !== "bettbox") {
     return failed(c, "This config category is not supported yet");
   }
 
-  const webdavConfig = toWebDAVConfig(config);
+  const webdavConfig = toWebDAVConfig({ ...config, path });
   const missing = validateConnectionFields(webdavConfig);
   if (missing) return failed(c, missing);
 
   try {
     const loaded = await loadBettboxProfiles(webdavConfig);
-    const outcome = await syncBettboxSources(c.env, loaded.items);
+    const outcome = await syncBettboxSources(c.env, loaded.items, category);
     return success(c, {
       backup: loaded.backup,
       mode: loaded.mode,
@@ -228,10 +234,14 @@ cloudSyncRoutes.post("/:id/load", async (c) => {
  *  - id 已存在：覆盖名称、本地内容与 url（remote/local 类型保持用户已选状态）；
  *  - id 不存在：新建 local source（带 url 备用）；
  *  - 备份里缺少 profiles/<id> 文件：跳过并说明原因。
+ *
+ * 同步来源会写入 meta.syncCategory（配置类别，如 bettbox）并追加 meta.tag
+ * 类别标签，组合订阅的「关联标签」可按该标签自动聚合这些订阅。
  */
 async function syncBettboxSources(
   env: SubStoreEnv,
   items: BettboxProfileItem[],
+  category: string,
 ): Promise<{ created: string[]; updated: string[]; skipped: Array<{ id: string; reason: string }> }> {
   const existingList = await listSources(env);
   const byId = new Map<string, SourceRecord>();
@@ -242,6 +252,22 @@ async function syncBettboxSources(
   const created: string[] = [];
   const updated: string[] = [];
   const skipped: Array<{ id: string; reason: string }> = [];
+
+  const appendCategoryTag = (base?: Record<string, unknown>) => {
+    const meta: Record<string, unknown> = { ...(base || {}) };
+    meta.syncCategory = category;
+    const tags = new Set(
+      (Array.isArray(meta.tag)
+        ? meta.tag
+        : typeof meta.tag === "string" && meta.tag.trim()
+          ? meta.tag.split(",")
+          : []
+      ).map((item) => String(item).trim()).filter(Boolean),
+    );
+    if (!tags.has(category)) tags.add(category);
+    meta.tag = [...tags];
+    return meta;
+  };
 
   for (const item of items) {
     if (!item.content || !item.content.trim()) {
@@ -258,7 +284,7 @@ async function syncBettboxSources(
         meta.disabledUntil = Math.trunc((item.expire + 24 * 60 * 60) * 1000);
         meta.autoDisableApplied = true;
       }
-      return meta;
+      return appendCategoryTag(meta);
     };
 
     const existing = byId.get(item.id.toLowerCase());

@@ -403,6 +403,35 @@ export async function getSubscriptionCollection(env: SubStoreEnv, id: string): P
   return collectionToSubscription(collection);
 }
 
+/**
+ * 解析组合订阅实际聚合的订阅 id 列表：显式 sourceIds 加上「关联标签」命中的订阅。
+ * relatedTags 保存在 meta.relatedTags（字符串数组）；订阅标签保存在 meta.tag（数组或逗号分隔字符串）。
+ * 显式引用保持在前的顺序，标签命中的订阅按 created_at 追加并去重，供构建管线按序聚合。
+ */
+export async function resolveCollectionSourceIds(
+  env: SubStoreEnv,
+  collection: { sourceIds?: string[]; meta?: Record<string, unknown> },
+): Promise<string[]> {
+  const explicitIds = Array.isArray(collection.sourceIds) ? collection.sourceIds : [];
+  const rawTags = collection.meta?.relatedTags;
+  const relatedTags = (Array.isArray(rawTags) ? rawTags : []).map((item) => String(item).trim()).filter(Boolean);
+  if (relatedTags.length === 0) return explicitIds;
+
+  const tagSet = new Set(relatedTags);
+  const sources = await listSources(env);
+  const matched = sources
+    .filter((source) => sourceMatchesTags(source.meta, tagSet))
+    .map((source) => source.id);
+  const seen = new Set(explicitIds);
+  return [...explicitIds, ...matched.filter((id) => !seen.has(id))];
+}
+
+function sourceMatchesTags(meta: Record<string, unknown> | undefined, tagSet: Set<string>): boolean {
+  const raw = meta?.tag;
+  const values = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
+  return values.some((item) => tagSet.has(String(item).trim()));
+}
+
 export async function getRoutingTemplate(env: SubStoreEnv, id: string | undefined) {
   const template = await getTemplate(env, id || DEFAULT_TEMPLATE_ID);
   return template ? { id: template.id, name: template.name, target: template.target, config: template.config } : undefined;

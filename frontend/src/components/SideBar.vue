@@ -43,13 +43,14 @@ import { useWindowSize } from "@vueuse/core";
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
-const routeList = ["/subs", "/tools", "/my"];
+const routeList = ["/subs", "/sync", "/tools", "/my"];
 const activeTab = ref(routeList.indexOf(route.path));
 
 const navItems = computed(() => [
   { index: 0, path: "/subs", label: t("tabBar.sub"), nutIcon: "link" },
-  { index: 1, path: "/tools", label: t("tabBar.tools"), faIcon: "fa-solid fa-toolbox" },
-  { index: 2, path: "/my", label: t("tabBar.my"), nutIcon: "setting" },
+  { index: 1, path: "/sync", label: t("tabBar.sync"), faIcon: "fa-solid fa-cloud-arrow-down" },
+  { index: 2, path: "/tools", label: t("tabBar.tools"), faIcon: "fa-solid fa-toolbox" },
+  { index: 3, path: "/my", label: t("tabBar.my"), nutIcon: "setting" },
 ]);
 
 watch(
@@ -58,8 +59,9 @@ watch(
     let matchedIndex = routeList.indexOf(newPath);
     if (matchedIndex === -1) {
       if (newPath.includes("/subs")) matchedIndex = 0;
-      else if (newPath.includes("/tools")) matchedIndex = 1;
-      else if (newPath.includes("/my")) matchedIndex = 2;
+      else if (newPath.includes("/sync")) matchedIndex = 1;
+      else if (newPath.includes("/tools")) matchedIndex = 2;
+      else if (newPath.includes("/my")) matchedIndex = 3;
     }
     if (matchedIndex !== -1) {
       activeTab.value = matchedIndex;

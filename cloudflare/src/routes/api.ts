@@ -41,6 +41,7 @@ import {
   prepareCollectionUpsert,
   prepareSourceUpsert,
   prepareTemplateUpsert,
+  resolveCollectionSourceIds,
   sortCollections,
   sortSources,
   StorageImportError,
@@ -455,7 +456,9 @@ apiRoutes.post("/preview/collection", async (c) => {
   const input = await c.req.json<JsonMap>();
   try {
     const collection = toSubscriptionCollection(input);
-    return success(c, await previewSubscription({ collection, sources: await getSubscriptionSources(c.env, collection.sourceIds), settings: await getSettings(c.env) }));
+    // 有关联标签时把命中的订阅并入预览，与下载链路一致
+    const sourceIds = await resolveCollectionSourceIds(c.env, collection);
+    return success(c, await previewSubscription({ collection, sources: await getSubscriptionSources(c.env, sourceIds), settings: await getSettings(c.env) }));
   } catch (error) {
     return failed(c, error instanceof Error ? error.message : String(error), 400);
   }

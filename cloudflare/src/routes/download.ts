@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { failed, isTokenValid } from "../lib/http";
 import { authorizeScopedDownload } from "../lib/compatibility-resources";
 import { buildSubscriptionResult, getTargetContentType, normalizeTarget, normalizeTargetAlias } from "../lib/subscription";
-import { getRoutingTemplate, getSettings, getSource, getSubscriptionCollection, getSubscriptionSources, isSourceActive, sourceToSubscription } from "../lib/store";
+import { getRoutingTemplate, getSettings, getSource, getSubscriptionCollection, getSubscriptionSources, isSourceActive, resolveCollectionSourceIds, sourceToSubscription } from "../lib/store";
 import type { SubscriptionCollection, SubscriptionSource, SubscriptionTarget } from "../types";
 
 export const downloadRoutes = new Hono<{ Bindings: SubStoreEnv }>();
@@ -21,7 +21,8 @@ downloadRoutes.get("/download/collection/:name/:target?/:token?", async (c) => {
 
   return renderDownload(c, {
     collection,
-    sources: await getSubscriptionSources(c.env, collection.sourceIds),
+    // sourceIds 为空表示「全部启用订阅」；有关联标签时把命中的订阅并入聚合
+    sources: await getSubscriptionSources(c.env, await resolveCollectionSourceIds(c.env, collection)),
     target,
     templateId: collection.templateId,
     allowOverrides: tokenKind === "main",

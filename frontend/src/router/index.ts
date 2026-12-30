@@ -107,6 +107,15 @@ const router = createRouter({
           },
         },
         {
+          path: '/sync',
+          component: () => import('@/views/Sync.vue'),
+          meta: {
+            title: 'sync',
+            needTabBar: true,
+            needNavBack: false,
+          },
+        },
+        {
           path: '/tools',
           component: () => import('@/views/Tools.vue'),
           meta: {

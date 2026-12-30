@@ -54,6 +54,7 @@ export default {
     },
     pagesTitle: {
       sub: "Subscriptions",
+      sync: "Sync",
       tools: "Tools",
       my: "Settings",
       subEditor: "Edit Subscription",
@@ -67,8 +68,61 @@ export default {
   },
   tabBar: {
     sub: "Subscriptions",
+    sync: "Sync",
     tools: "Tools",
     my: "Settings"
+  },
+  syncPage: {
+    title: "Sync",
+    syncPlatform: {
+      title: "Sync Platforms",
+      desc: "WebDAV / S3 cloud storage accounts used by Load Config below",
+      addNew: "Add Platform",
+      empty: "No sync platforms yet",
+      formTitle: "New Sync Platform",
+      editTitle: "Edit Sync Platform",
+      configName: "Name",
+      platform: "Platform",
+      platformWebdav: "WebDAV",
+      platformS3: "S3",
+      url: "URL",
+      urlPlaceholder: "https://dav.jianguoyun.com/dav/",
+      username: "Username",
+      password: "App Password",
+      testConnection: "Test Connection",
+      testing: "Testing...",
+      save: "Save",
+      edit: "Edit",
+      delete: "Delete",
+      nameRequired: "Name is required",
+      urlRequired: "URL is required",
+      usernameRequired: "Username is required",
+      passwordRequired: "App password is required",
+      testSuccess: "Connection successful",
+      testFailed: "Connection failed: {message}",
+      s3Hint: "S3 support is in progress. Please use WebDAV for now."
+    },
+    loadConfig: {
+      title: "Load Config",
+      desc: "Fetch a client backup from a saved platform and import its subscriptions",
+      selectPlatform: "Sync Platform",
+      noPlatform: "Create a sync platform above first",
+      category: "Config Category",
+      categoryBettbox: "Bettbox",
+      categoryFlclash: "FlClash",
+      categoryV2rayng: "V2RayNG",
+      path: "Path",
+      pathPlaceholder: "Bettbox",
+      load: "Load",
+      loading: "Loading...",
+      comingSoon: "Coming Soon",
+      s3Hint: "S3 support is in progress. Please use WebDAV for now.",
+      loadSuccess: "Sync complete: {created} created, {updated} updated, {skipped} skipped",
+      loadResultTitle: "Sync Result",
+      loadResultBackup: "Backup: {name} ({total} entries)",
+      loadResultSkipped: "Skipped",
+      loadResultTag: "Imported subscriptions were tagged \"{tag}\" — use related tags in a collection to include them"
+    }
   },
   toolsPage: {
     resourceTypes: {
@@ -441,6 +495,13 @@ export default {
           none: "None",
           allEnabled: "All enabled sources",
           missing: "deleted"
+        },
+        relatedTags: {
+          label: "Related Tags",
+          tipsTitle: "Related Tags",
+          tipsContent: "Check tags that already exist on subscriptions and the collection will automatically include subscriptions carrying those tags (including ones synced later). Explicitly selected subscriptions are unaffected.",
+          empty: "No subscription tags available yet",
+          hint: "Check a tag to auto-include subscriptions carrying it"
         },
         content: {
           label: "Content",

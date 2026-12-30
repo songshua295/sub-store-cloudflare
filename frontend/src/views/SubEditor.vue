@@ -427,6 +427,56 @@
               </draggable>
             </nut-checkboxgroup>
           </div>
+          <!-- 关联标签：勾选后自动包含带对应标签的单条订阅 -->
+          <nut-cell
+            class="nut-form-item line related-tags-trigger"
+            tabindex="0"
+            role="button"
+            :aria-expanded="!relatedTagsIsFold"
+            @click.stop="toggleRelatedTagsFold"
+            @keydown.enter.prevent="toggleRelatedTagsFold"
+            @keydown.space.prevent="toggleRelatedTagsFold"
+          >
+            <div class="nut-cell__title nut-form-item__label">
+              {{ $t(`editorPage.subConfig.basic.relatedTags.label`) }}
+            </div>
+            <div class="nut-cell__value nut-form-item__body">
+              <div class="nut-form-item__body__slots">
+                <nut-input
+                  :model-value="relatedTagsDisplay"
+                  :border="false"
+                  class="nut-input-text related-tags-trigger-input"
+                  readonly
+                  input-align="right"
+                  left-icon="tips"
+                  :right-icon="relatedTagsIsFold ? 'rect-right' : 'rect-down'"
+                  @click-left-icon.stop="relatedTagsTips"
+                  @click-right-icon.stop="toggleRelatedTagsFold"
+                />
+              </div>
+            </div>
+          </nut-cell>
+          <div v-show="!relatedTagsIsFold" class="related-tags-wrapper">
+            <div v-if="availableTags.length === 0" class="related-tags-empty">
+              {{ $t(`editorPage.subConfig.basic.relatedTags.empty`) }}
+            </div>
+            <div v-else class="related-tags-hint">
+              {{ $t(`editorPage.subConfig.basic.relatedTags.hint`) }}
+            </div>
+            <div v-if="availableTags.length > 0" class="related-tags-options">
+              <button
+                v-for="tagItem in availableTags"
+                :key="tagItem"
+                type="button"
+                class="related-tag tone-touch-target"
+                :class="{ current: relatedTags.includes(tagItem) }"
+                :aria-pressed="relatedTags.includes(tagItem)"
+                @click="toggleRelatedTag(tagItem)"
+              >
+                {{ tagItem }}
+              </button>
+            </div>
+          </div>
             <nut-form-item
               :label="$t(`editorPage.subConfig.basic.subUserinfo.label`)"
               prop="subUserinfo"
@@ -876,6 +926,58 @@ const selectedSubsDisplay = computed(() => selectedSubs.value.replace(/^:\s*/, "
     showTemplatePicker.value = false;
   };
 
+  // --- 关联标签：勾选订阅已有标签，聚合时自动包含带对应标签的单条订阅 ---
+  const RELATED_TAGS_FOLD_STORAGE_KEY = "related-tags-fold";
+  const relatedTagsIsFold = ref(true);
+  const toggleRelatedTagsFold = () => {
+    relatedTagsIsFold.value = !relatedTagsIsFold.value;
+    setEditorFoldState(RELATED_TAGS_FOLD_STORAGE_KEY, route.path, relatedTagsIsFold.value);
+  };
+  watch(
+    [() => route.path],
+    ([path]) => {
+      if (editType !== "collections") return;
+      relatedTagsIsFold.value = getEditorIsFolded(RELATED_TAGS_FOLD_STORAGE_KEY, path, true);
+    },
+    { immediate: true },
+  );
+  // 所有订阅标签的去重集合（含 untagged 的过滤在展示层完成）
+  const availableTags = computed<string[]>(() => {
+    if (editType !== "collections") return [];
+    const set = new Set<string>();
+    subsStore.subs.forEach((item) => {
+      if (Array.isArray(item.tag)) {
+        item.tag.forEach((tag) => {
+          if (tag) set.add(tag);
+        });
+      }
+    });
+    return Array.from(set);
+  });
+  const relatedTags = computed<string[]>(() => {
+    const value = form.relatedTags;
+    return Array.isArray(value) ? value : [];
+  });
+  const relatedTagsDisplay = computed(() => relatedTags.value.join(", "));
+  const toggleRelatedTag = (tag: string) => {
+    const current = relatedTags.value;
+    form.relatedTags = current.includes(tag)
+      ? current.filter((item) => item !== tag)
+      : [...current, tag];
+  };
+  const relatedTagsTips = () => {
+    Dialog({
+      title: t("editorPage.subConfig.basic.relatedTags.tipsTitle"),
+      content: t("editorPage.subConfig.basic.relatedTags.tipsContent"),
+      popClass: 'auto-dialog',
+      textAlign: 'left',
+      okText: 'OK',
+      noCancelBtn: true,
+      closeOnPopstate: true,
+      lockScroll: false,
+    });
+  };
+
 let scrollTop = 0;
 const isInit = ref(false);
 const ruleForm = ref<any>(null);
@@ -900,6 +1002,7 @@ const form = reactive<any>({
   icon: "",
   isIconColor: true,
   process: [],
+  relatedTags: [],
 });
 provide("form", form);
 
@@ -967,6 +1070,9 @@ watchEffect(() => {
   form.tag = Array.isArray(sourceData.tag)
     ? sourceData.tag.join(", ")
     : sourceData.tag;
+  form.relatedTags = Array.isArray(sourceData.relatedTags)
+    ? [...sourceData.relatedTags]
+    : [];
   switch (editType) {
     case "collections":
       form.subscriptions = Array.isArray(sourceData.subscriptions)
@@ -1347,6 +1453,18 @@ const submit = () => {
           .filter((item: string) => item.length)
       ),
     ];
+    // 关联标签：仅组合订阅使用，去重后随 meta 持久化；订阅类型不携带
+    if (editType === "collections") {
+      data.relatedTags = [
+        ...new Set(
+          (Array.isArray(data.relatedTags) ? data.relatedTags : [])
+            .map((item: any) => String(item).trim())
+            .filter((item: string) => item.length)
+        ),
+      ];
+    } else {
+      delete data.relatedTags;
+    }
     data["display-name"] = data.displayName;
     data.process = actionsToProcess(data.process, actionsList, ignoreList);
     if (data.ignoreFailedRemoteSub === "disabled"){
@@ -1804,6 +1922,66 @@ const handleEditGlobalClick = () => {
   :deep(.nut-radio__button) {
     padding: 5px 10px;
     border-radius: var(--tone-radius-pill);
+  }
+}
+
+.related-tags-trigger {
+  .related-tags-trigger-input {
+    cursor: pointer;
+  }
+}
+
+.related-tags-wrapper {
+  padding: 4px 14px 12px;
+}
+
+.related-tags-hint {
+  margin-bottom: 8px;
+  color: var(--tone-ink-muted);
+  font-size: var(--tone-text-xs);
+  text-align: left;
+}
+
+.related-tags-empty {
+  color: var(--tone-ink-muted);
+  font-size: var(--tone-text-xs);
+  text-align: left;
+}
+
+.related-tags-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.related-tag {
+  min-height: 28px;
+  padding: 3px 12px;
+  border: 1px solid var(--tone-border-control);
+  border-radius: var(--tone-radius-pill);
+  background: var(--tone-bg-subtle);
+  color: var(--tone-ink-secondary);
+  font-size: var(--tone-text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--tone-dur-control) var(--tone-ease-out),
+    border-color var(--tone-dur-control) var(--tone-ease-out),
+    color var(--tone-dur-control) var(--tone-ease-out);
+
+  &:hover {
+    color: var(--tone-ink);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--tone-shadow-focus);
+  }
+
+  &.current {
+    background: var(--tone-primary-soft, var(--tone-bg-surface));
+    border-color: var(--tone-primary);
+    color: var(--tone-primary);
+    font-weight: 600;
   }
 }
 

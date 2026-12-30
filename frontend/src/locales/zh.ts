@@ -54,6 +54,7 @@ export default {
     },
     pagesTitle: {
       sub: "订阅管理",
+      sync: "同步",
       tools: "工具",
       my: "设置",
       subEditor: "编辑订阅",
@@ -67,8 +68,61 @@ export default {
   },
   tabBar: {
     sub: "订阅",
+    sync: "同步",
     tools: "工具",
     my: "设置"
+  },
+  syncPage: {
+    title: "同步",
+    syncPlatform: {
+      title: "同步平台",
+      desc: "WebDAV / S3 等云存储账号，供下方加载配置使用",
+      addNew: "新建平台",
+      empty: "还没有同步平台",
+      formTitle: "新建同步平台",
+      editTitle: "编辑同步平台",
+      configName: "名称",
+      platform: "平台类型",
+      platformWebdav: "WebDAV",
+      platformS3: "S3",
+      url: "URL",
+      urlPlaceholder: "https://dav.jianguoyun.com/dav/",
+      username: "账户名",
+      password: "应用密码",
+      testConnection: "测试连接",
+      testing: "测试中...",
+      save: "保存",
+      edit: "编辑",
+      delete: "删除",
+      nameRequired: "请输入名称",
+      urlRequired: "请输入 URL",
+      usernameRequired: "请输入账户名",
+      passwordRequired: "请输入应用密码",
+      testSuccess: "连接成功",
+      testFailed: "连接失败: {message}",
+      s3Hint: "S3 平台适配中，当前版本请使用 WebDAV"
+    },
+    loadConfig: {
+      title: "加载配置",
+      desc: "从已保存的平台拉取客户端备份，并把订阅导入 Sub-Store",
+      selectPlatform: "同步平台",
+      noPlatform: "请先在上方创建同步平台",
+      category: "加载配置类别",
+      categoryBettbox: "Bettbox",
+      categoryFlclash: "FlClash",
+      categoryV2rayng: "V2RayNG",
+      path: "路径",
+      pathPlaceholder: "Bettbox",
+      load: "加载",
+      loading: "加载中...",
+      comingSoon: "待开发",
+      s3Hint: "S3 平台适配中，当前版本请使用 WebDAV",
+      loadSuccess: "同步完成：新增 {created}，更新 {updated}，跳过 {skipped}",
+      loadResultTitle: "同步结果",
+      loadResultBackup: "备份文件：{name}（共 {total} 条）",
+      loadResultSkipped: "跳过项",
+      loadResultTag: "已为本次导入的订阅打上「{tag}」标签，可在组合订阅中用关联标签聚合"
+    }
   },
   toolsPage: {
     resourceTypes: {
@@ -441,6 +495,13 @@ export default {
           none: "未选择",
           allEnabled: "全部已启用订阅源",
           missing: "已删除"
+        },
+        relatedTags: {
+          label: "关联标签",
+          tipsTitle: "关联标签",
+          tipsContent: "勾选订阅已有的标签后，组合订阅会自动包含带对应标签的单条订阅（含之后新同步的订阅）。显式勾选的订阅不受影响。",
+          empty: "当前没有可用的订阅标签",
+          hint: "勾选后自动包含带该标签的订阅"
         },
         content: {
           label: "内容",
