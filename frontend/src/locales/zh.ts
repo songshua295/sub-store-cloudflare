@@ -270,8 +270,11 @@ export default {
       title: "删除",
       desc: "确定删除 {displayName} 吗？\n删除后可在「工具」页的回收站中恢复。",
       succeedNotify: "已删除",
+      forceDeleteTitle: "订阅正在被使用",
+      forceDeleteDesc: "「{names}」正在使用该订阅。\n强制删除会自动把它从这些组合订阅中移除，是否继续？",
       btn: {
         confirm: "确认删除",
+        forceConfirm: "强制删除",
         cancel: "取消"
       }
     },

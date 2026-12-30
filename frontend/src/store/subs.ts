@@ -1,4 +1,5 @@
 import { useCloudflareApi } from '@/api/app';
+import { Dialog } from '@nutui/nutui';
 import i18n from '@/locales';
 import { useAppNotifyStore } from '@/store/appNotify';
 import { getFlowsUrlList } from '@/utils/getFlowsUrlList';
@@ -310,7 +311,26 @@ export const useSubsStore = defineStore('subsStore', {
           });
           return true;
         }
-      } catch (error) {
+      } catch (error: any) {
+        // 409：订阅仍被组合订阅引用。弹窗确认后强制删除（自动移除组合订阅里的引用）
+        if (!mode && error?.response?.status === 409) {
+          const message: string = error?.response?.data?.error?.message || '';
+          const names = message.split(':')[1]?.trim() || name;
+          const confirmed = await new Promise<boolean>((resolve) => {
+            Dialog({
+              title: t('subPage.deleteItem.forceDeleteTitle'),
+              content: t('subPage.deleteItem.forceDeleteDesc', { names }),
+              cancelText: t('subPage.deleteItem.btn.cancel'),
+              okText: t('subPage.deleteItem.btn.forceConfirm'),
+              closeOnPopstate: true,
+              lockScroll: false,
+              onOk: () => resolve(true),
+              onCancel: () => resolve(false),
+            });
+          });
+          if (confirmed) return this.deleteItem(type, name, 'force', isShowNotify);
+          return false;
+        }
         console.error('deleteItem error', error);
       }
 

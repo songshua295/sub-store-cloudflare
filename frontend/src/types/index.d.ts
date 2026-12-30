@@ -1,5 +1,5 @@
 type SubsType = 'sub' | 'collection';
-type DeleteMode = 'permanent';
+type DeleteMode = 'permanent' | 'force';
 
 type MyAxiosRes = ErrorResponse | SucceedResponse;
 

@@ -270,8 +270,11 @@ export default {
       title: "Delete",
       desc: "Delete {displayName}?\nIt will be moved to the recycle bin on the Tools page.",
       succeedNotify: "Deleted",
+      forceDeleteTitle: "Source in use",
+      forceDeleteDesc: "\"{names}\" still uses this source.\nForce delete removes it from those collections first. Continue?",
       btn: {
         confirm: "Delete",
+        forceConfirm: "Force delete",
         cancel: "Cancel"
       }
     },

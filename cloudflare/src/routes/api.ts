@@ -214,8 +214,14 @@ apiRoutes.patch("/sources/:name", async (c) => {
 apiRoutes.delete("/sources/:name", async (c) => {
   const existing = await getSource(c.env, c.req.param("name"));
   if (!existing) return failed(c, "Source not found", 404);
-  const references = (await listCollections(c.env)).filter((collection) => collection.sourceIds.includes(existing.id)).map((collection) => collection.id);
-  if (references.length > 0) return failed(c, `Source is used by collections: ${references.join(", ")}`, 409);
+  const referencingCollections = (await listCollections(c.env)).filter((collection) => collection.sourceIds.includes(existing.id));
+  if (referencingCollections.length > 0 && c.req.query("mode") !== "force") {
+    return failed(c, `Source is used by collections: ${referencingCollections.map((collection) => collection.name).join(", ")}`, 409);
+  }
+  // 强制删除：先把这些组合订阅里对该订阅的引用移除，再删除订阅本身
+  for (const collection of referencingCollections) {
+    await upsertCollection(c.env, { ...collection, sourceIds: collection.sourceIds.filter((id) => id !== existing.id) });
+  }
   await archiveAndDeleteResource(
     c.env,
     "source",
@@ -226,7 +232,7 @@ apiRoutes.delete("/sources/:name", async (c) => {
       deleteResourceGrantsStatement(c.env, "source", existing.id),
     ],
   );
-  return success(c, { deleted: true, references: [] });
+  return success(c, { deleted: true, references: referencingCollections.map((collection) => collection.id) });
 });
 
 apiRoutes.get("/collections", async (c) => success(c, (await listCollections(c.env)).map(toApiCollection)));

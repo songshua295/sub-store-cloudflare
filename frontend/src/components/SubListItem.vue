@@ -1685,6 +1685,26 @@ const refreshSubFlowsIfNeeded = async (force = false) => {
         min-width: 44px;
         min-height: 44px;
       }
+
+      // 窄屏下标题行放不下「名称 + 停用标签 + 4 个按钮」，
+      // 允许标签换行到名称下方，避免名称被挤成省略号
+      .sub-item-title {
+        flex-wrap: wrap;
+        white-space: normal;
+        row-gap: 4px;
+
+        .sub-item-name {
+          flex: 1 1 auto;
+          min-width: 72px;
+        }
+
+        .tag,
+        .sub-item-disable-chip,
+        .sub-item-error-hint {
+          flex: 0 0 auto;
+          max-width: 100%;
+        }
+      }
     }
   }
 
