@@ -306,9 +306,19 @@ describe("target renderers", () => {
     });
 
     for (const inbound of config.inbounds) expect("sniff" in inbound).toBe(false);
-    expect(config.route.rules[0]).toEqual({ action: "sniff" });
+    expect(config.route.rules.some((rule) => rule.action === "sniff")).toBe(true);
     expect(config.outbounds.some((item) => item.type === "block")).toBe(false);
     expect(result.content).not.toContain('"block"');
+  });
+
+  it("emits a LAN-shared passwordless mixed inbound on port 7890", async () => {
+    const result = await convertSubscriptionContent({ content, target: "sing-box" });
+    const config = JSON.parse(result.content) as {
+      inbounds: Array<{ type: string; tag: string; listen?: string; listen_port?: number; users?: unknown }>;
+    };
+    const mixed = config.inbounds.find((inbound) => inbound.type === "mixed");
+    expect(mixed).toMatchObject({ tag: "mixed-in", listen: "0.0.0.0", listen_port: 7890 });
+    expect("users" in (mixed as unknown as Record<string, unknown>)).toBe(false);
   });
 
   it("emits sing-box server_ports for port hopping and server_port otherwise", async () => {

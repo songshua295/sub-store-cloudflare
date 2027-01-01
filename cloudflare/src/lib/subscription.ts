@@ -8,6 +8,7 @@ import {
   MAX_REMOTE_SOURCE_URLS,
 } from "./limits";
 import { readResponseText, utf8ByteLength } from "./read";
+import { buildSingBoxConfig } from "./sing-box-template";
 import { applyCustomScriptAction, applyScriptAction, isIPv4, isIPv6, validateScriptActions } from "./scripts";
 import {
   decodeQxAlpn,
@@ -2894,41 +2895,8 @@ function formatAlpn(value: unknown) {
 
 function renderSingBoxJson(proxies: ProxyNode[]) {
   const nodeOutbounds = proxies.map(toSingBoxOutbound).filter(isSingBoxOutbound);
-  const tags = nodeOutbounds.map((outbound) => outbound.tag);
-  if (tags.length === 0) throw new Error("No supported nodes for sing-box output");
-
-  const outbounds = [
-    {
-      type: "selector",
-      tag: "PROXY",
-      outbounds: ["AUTO", ...tags],
-      default: "AUTO",
-      interrupt_exist_connections: false,
-    },
-    {
-      type: "urltest",
-      tag: "AUTO",
-      outbounds: tags,
-      url: TEST_URL,
-      interval: "5m",
-      tolerance: 50,
-      interrupt_exist_connections: false,
-    },
-    ...nodeOutbounds,
-    { type: "direct", tag: "DIRECT" },
-  ];
-
-  return JSON.stringify(
-    {
-      log: { level: "info" },
-      inbounds: [{ type: "mixed", tag: "mixed-in", listen: "127.0.0.1", listen_port: 7890 }],
-      outbounds,
-      // sing-box 1.11+: sniffing is a route rule action and nothing here references a REJECT/block outbound.
-      route: { rules: [{ action: "sniff" }], auto_detect_interface: true, final: "PROXY" },
-    },
-    null,
-    2,
-  );
+  if (nodeOutbounds.length === 0) throw new Error("No supported nodes for sing-box output");
+  return JSON.stringify(buildSingBoxConfig(nodeOutbounds), null, 2);
 }
 
 function singBoxDomainResolver(proxy: ProxyNode) {
